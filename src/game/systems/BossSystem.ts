@@ -25,7 +25,8 @@ import type {
   GameState,
 } from '../types';
 import { registerComboKill } from './ComboSystem';
-import { computeOffscreenSpawnPoint, computePerimeterBandPoint, createEnemy } from './EnemySystem';
+import { linkedGuard } from './Escorts';
+import { createEnemy } from './EnemySystem';
 import { damagePlayer } from './PlayerSystem';
 import { startStormTransition } from './WaveSystem';
 
@@ -48,14 +49,53 @@ const BOSS_COLORS = [
   { css: '#ff8c1a', hex: 0xff8c1a },
 ] as const;
 
-const ATTACK_POOLS: Record<BossArchetype, string[]> = {
-  0: ['machineGun', 'shotgunBlast', 'charge', 'novaRing', 'crossBurst', 'vlsBarrage'],
-  1: ['minionSwarm', 'lotusSpiral', 'homingOrbs', 'flowerPetals', 'waveAttack'],
-  2: ['strategicMines', 'deathRay', 'gridLock', 'sniperShot', 'matrixRings'],
-  3: ['serpentWhip', 'venomCoil', 'fangStrike', 'novaRing'],
-  4: ['tetherSlice', 'twinPincer', 'twinScissorDash', 'crossBurst'],
-  5: ['fortressMortar', 'quadRailCross', 'shatterNova', 'charge'],
+// Openers teach the defining mechanic. Later forms add counters and a finisher.
+const KITS: Record<BossArchetype, [string[], string[], string[]]> = {
+  0: [['shotgunBlast','charge','machineGun'], ['crossBurst','vlsBarrage'], ['novaRing','breach']],
+  1: [['minionSwarm','lotusSpiral','homingOrbs'], ['flowerPetals','waveAttack'], ['minionSwarm','bloom']],
+  2: [['deathRay','strategicMines','sniperShot'], ['matrixRings','gridLock'], ['laserCarousel','lattice']],
+  3: [['fangStrike','serpentWhip','venomCoil'], ['novaRing','charge'], ['venomCoil','undertow']],
+  4: [['twinPincer','tetherSlice','crossBurst'], ['twinScissorDash','twinPincer'], ['tetherSlice','eclipse']],
+  5: [['fortressMortar','quadRailCross','shatterNova'], ['charge','orbitalBarrage'], ['quadRailCross','collapse']],
 };
+
+function rotation(arch: BossArchetype, phase: number, mutations: readonly BossMutationId[]): string[] {
+  const [base, mid, final] = KITS[arch];
+  const signatures = mutations.map(id => BOSS_MUTATIONS[id].signatureAttack);
+  if (mutations.includes('SOLAR_OVERCLOCK')) signatures.push('ricochetSalvo');
+  const order = phase === 1 ? base : phase === 2 ? [mid[0], base[1], mid[1], base[0], base[2]]
+    : [final[1],base[0],mid[1],final[0],base[1],mid[0],base[2]];
+  return [...new Set([...order, ...signatures])];
+}
+
+function finisher(state: GameState, boss: BossEntity, skill: string): void {
+  const p = state.player;
+  const a = Math.atan2(p.y-boss.y,p.x-boss.x);
+  const mark = (forward: number, side: number, delay: number, radius = 51) => {
+    const x = p.x + Math.cos(a)*forward - Math.sin(a)*side;
+    const y = p.y + Math.sin(a)*forward + Math.cos(a)*side;
+    if (Math.hypot(x-state.stormRing.centerX,y-state.stormRing.centerY) > state.stormRing.radius + radius) return;
+    boss.hazardZones.push({
+      id: nextId(state), x,y,radius, hex: boss.hex, damage: getBossDamage(boss,19),
+      warningMs: delay, maxWarningMs: delay, detonateFlashMs: 0, detonated: false, aftershock: false,
+    });
+  };
+  mark(0,0,1050,63);
+  if (skill === 'breach') {
+    for (let i=-3; i<=3; i++) if (i) mark(i*90,0,1050+i*120);
+  } else if (skill === 'bloom') {
+    for (let i=0; i<5; i++) mark(142*Math.cos(i*1.047),142*Math.sin(i*1.047),1350+i*95);
+  } else if (skill === 'lattice') {
+    for (const d of [-2,-1,1,2]) { mark(0,d*95,1050); mark(d*95,0,1660); }
+  } else if (skill === 'undertow') {
+    for (let i=-4; i<=4; i++) if (i) mark(i*68,Math.sin(i*.84)*96,1050+i*100);
+  } else if (skill === 'eclipse') {
+    for (const i of [-2,-1,1,2]) { mark(i*76,i*76,1050); mark(i*76,-i*76,1580); }
+  } else {
+    for (const side of [-1,1]) for (let i=-1; i<=1; i++) mark(i*92,side*128,730,54);
+    mark(-95,0,1420); mark(95,0,1420);
+  }
+}
 
 let lastSpawnedArchetype: BossArchetype | null = null;
 
@@ -98,17 +138,7 @@ function rollBossMutations(count: number, exclude: readonly BossMutationId[] = [
   return available.slice(0, Math.min(count, available.length));
 }
 
-function buildAttackPool(archetype: BossArchetype, mutations: readonly BossMutationId[]): string[] {
-  const basePicks = shuffleCopy(ATTACK_POOLS[archetype]).slice(0, 3);
-  const pool = new Set<string>(basePicks);
-  for (const mut of mutations) {
-    pool.add(BOSS_MUTATIONS[mut].signatureAttack);
-    if (mut === 'SOLAR_OVERCLOCK') {
-      pool.add('ricochetSalvo');
-    }
-  }
-  return [...pool];
-}
+
 
 function buildBossDisplayName(
   archetype: BossArchetype,
@@ -122,26 +152,15 @@ function buildBossDisplayName(
 }
 
 function drawNextBossAttack(boss: BossEntity): string {
-  if (boss.attackDeck.length === 0) {
-    boss.attackDeck = shuffleCopy(boss.attackPool);
+  if (!boss.attackDeck.length) boss.attackDeck = [...boss.attackPool].reverse();
+  if (boss.attackDeck.at(-1) === boss.lastAttack && boss.attackDeck.length > 1) {
+    boss.attackDeck.unshift(boss.attackDeck.pop()!);
   }
-  // Stop the Boss from spamming the exact same signature attack three times in a row
-  if (boss.attackDeck.length > 1 && boss.attackDeck[boss.attackDeck.length - 1] === boss.lastAttack) {
-    const swapIdx = boss.attackDeck.findIndex((atk) => atk !== boss.lastAttack);
-    if (swapIdx !== -1) {
-      const top = boss.attackDeck.length - 1;
-      [boss.attackDeck[swapIdx], boss.attackDeck[top]] = [
-        boss.attackDeck[top],
-        boss.attackDeck[swapIdx],
-      ];
-    }
-  }
-  const next = boss.attackDeck.pop() ?? boss.attackPool[0] ?? 'novaRing';
-  boss.lastAttack = next;
-  return next;
+  return boss.attackDeck.pop()!;
 }
 
 function clearBossWeaponStates(boss: BossEntity, state: GameState): void {
+  boss.cast = null;
   boss.laserCharging = false;
   boss.laserFiring = false;
   boss.laserBeamCount = 1;
@@ -184,7 +203,7 @@ export function createBoss(
       ? [...forcedMutations]
       : rollBossMutations(mutationCount);
 
-  const attackPool = buildAttackPool(archetype, mutations);
+  const attackPool = rotation(archetype,1,mutations);
 
   const baseHp =
     bossNumber === 1
@@ -251,7 +270,8 @@ export function createBoss(
     armorPlates: archetype === 5 ? 4 : 0,
 
     mutations,
-    attackDeck: shuffleCopy(attackPool),
+    attackDeck: [...attackPool].reverse(),
+    cast: null,
     lastAttack: '',
     staggerTimerMs: 0,
     laserBeamCount: 1,
@@ -269,9 +289,10 @@ export function createBoss(
     deadFinalized: false,
 
     consecutiveAttacks: 0,
-    maxConsecutiveAttacks: 4,
+    maxConsecutiveAttacks: 3,
     attackCooldownMs: 520,
     restTimerMs: 0,
+    restDurationMs: 0,
     attackPool,
 
     rotation: 0,
@@ -379,6 +400,9 @@ export function hitBoss(
     spawnParticleBurst(state, hitX, hitY, 0xffdd55, 5, 2.6, 3.2, 16);
   }
 
+  if (!shielded && !staggered && boss.state !== 'RESTING' && linkedGuard(state,boss.id)) {
+    finalDmg = Math.max(1,Math.round(finalDmg*.8));
+  }
   boss.hp -= finalDmg;
   boss.hitFlash = 1.0;
 
@@ -421,6 +445,10 @@ export function hitBoss(
   if (boss.hp <= 0 && !boss.dying) {
     boss.hp = 0;
     boss.dying = true;
+    for (const e of state.enemies) {
+      if (e.escort?.ownerId === boss.id) spawnParticleBurst(state,e.x,e.y,boss.hex,8,2,3,14);
+    }
+    state.enemies = state.enemies.filter(e => e.escort?.ownerId !== boss.id);
     boss.deathTimer = 0;
     boss.deathState = 0;
     boss.mines = [];
@@ -491,7 +519,7 @@ export function hitBossPylon(
       state.player.heat = Math.max(0, state.player.heat - 35);
       state.player.isOverloaded = state.player.heat >= state.player.maxHeat;
       state.player.energy = Math.min(state.player.maxEnergy, state.player.energy + 25);
-      spawnFloatingText(state, boss.x, boss.y - 36, 'SHIELD BREAK! 1.75x', '#34d399', 1.45, 52);
+      spawnFloatingText(state, boss.x, boss.y - 36, 'SHIELD BREAK! 1.35x', '#34d399', 1.45, 52);
     }
     return true;
   }
@@ -926,7 +954,8 @@ function startChronoAmbush(state: GameState, boss: BossEntity): void {
 
 function fireRicochetSalvo(state: GameState, boss: BossEntity): void {
   boss.skillChargeTimerMs = 340;
-  const baseAngle = Math.atan2(state.player.y - boss.y, state.player.x - boss.x);
+  const baseAngle = boss.faceAngle;
+
   const armCount = 4 + boss.phase;
   const dmg = getBossDamage(boss, 12);
   for (let i = 0; i < armCount; i++) {
@@ -948,9 +977,9 @@ function fireRicochetSalvo(state: GameState, boss: BossEntity): void {
   }
 }
 
-function executeBossSkill(state: GameState, boss: BossEntity, bus: EventBus, forcedAttack?: string): void {
-  const attack = forcedAttack ?? drawNextBossAttack(boss);
-  const baseAngle = Math.atan2(state.player.y - boss.y, state.player.x - boss.x);
+function executeBossSkill(state: GameState, boss: BossEntity, bus: EventBus, attack: string, baseAngle: number): void {
+  if (attack === KITS[boss.archetype][2][1]) return finisher(state,boss,attack);
+
   const dmg = (n: number) => getBossDamage(boss, n);
   const hasOverclockBounce = boss.mutations.includes('SOLAR_OVERCLOCK') ? 1 : 0;
 
@@ -1068,19 +1097,14 @@ function executeBossSkill(state: GameState, boss: BossEntity, bus: EventBus, for
     boss.skillChargeTimerMs = 420;
     const count = 2 + boss.phase;
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
-      const off = computeOffscreenSpawnPoint(state, ang, (i % 2) * 45);
-      const targetPt = computePerimeterBandPoint(state, ang, 0.88 + (i % 2) * 0.08);
-      const minion = createEnemy(state, 'small', true, { x: off.x, y: off.y }, i, count);
-      minion.ingressActive = true;
-      minion.ingressTargetX = targetPt.x;
-      minion.ingressTargetY = targetPt.y;
-      minion.sectorAngle = targetPt.angle;
-      minion.faceAngle = Math.atan2(targetPt.y - minion.y, targetPt.x - minion.x);
-      minion.maxHp = 180 + boss.phase * 90;
-      minion.hp = minion.maxHp;
+      if (state.enemies.some(e => e.escort?.ownerId === boss.id && e.escort.slot === i)) continue;
+      const a = i * Math.PI*2 / count + boss.rotation;
+      const pt = clampPointToStorm(boss.x + Math.cos(a)*64,boss.y + Math.sin(a)*64,state.stormRing,25);
+      if (Math.hypot(pt.x-state.player.x,pt.y-state.player.y) < 95) continue;
+      const minion = createEnemy(state,'small',true,pt,i,count);
+      minion.hp = minion.maxHp = (i === 0 ? 72 : 38) + boss.phase * 14;
       state.enemies.push(minion);
-      spawnParticleBurst(state, boss.x, boss.y, 0xaa44ff, 8, 2.2, 3.2, 16);
+      spawnParticleBurst(state,pt.x,pt.y,boss.hex,10,2.2,3.2,16);
     }
   } else if (attack === 'lotusSpiral') {
     const count = 14 + boss.phase * 6;
@@ -1597,7 +1621,7 @@ function updateBossHazardZones(
         if (!isDashing && dist <= z.radius + p.radius * 0.5) {
           damagePlayer(state, bus, z.damage, true, triggerGameOver);
         }
-        // Eject 6 sparks outward along ground perimeter
+        if (z.aftershock === false) { nextZones.push(z); continue; }
         for (let i = 0; i < 6; i++) {
           state.scheduledBullets.push({
             x: z.x,
@@ -1872,7 +1896,7 @@ export function updateBossSystem(
 
   const coreTarget = boss.laserFiring
     ? 1.0
-    : boss.laserCharging || boss.preChargeTimer > 0 || boss.skillChargeTimerMs > 0
+    : boss.cast || boss.laserCharging || boss.preChargeTimer > 0 || boss.skillChargeTimerMs > 0
       ? 0.85
       : boss.machineGunActive || boss.sniperActive
         ? 0.75
@@ -1884,7 +1908,7 @@ export function updateBossSystem(
   const windupTarget =
     boss.machineGunActive || boss.sniperActive || boss.laserFiring
       ? 1
-      : boss.laserCharging || boss.preChargeTimer > 0 || boss.skillChargeTimerMs > 0
+      : boss.cast || boss.laserCharging || boss.preChargeTimer > 0 || boss.skillChargeTimerMs > 0
         ? 0.65
         : 0;
   boss.attackWindup += (windupTarget - boss.attackWindup) * 0.1;
@@ -1901,19 +1925,7 @@ export function updateBossSystem(
     boss.maxConsecutiveAttacks = 2 + boss.phase;
 
     if (boss.phase === 2) {
-      const bonusMove =
-        boss.archetype === 0 || boss.archetype === 5
-          ? 'orbitalBarrage'
-          : boss.archetype === 4
-            ? 'tetherSlice'
-            : boss.archetype === 3
-              ? 'serpentWhip'
-              : 'laserCarousel';
-      if (!boss.attackPool.includes(bonusMove)) {
-        boss.attackPool.push(bonusMove);
-      }
-      const sig = BOSS_MUTATIONS[boss.mutations[0]]?.signatureAttack;
-      if (sig) boss.attackDeck.push(sig);
+
       spawnFloatingText(state, boss.x, boss.y - 34, 'FORM II · UNLEASHED!', boss.color, 1.3, 52);
 
       // Bastion blows off two outer shields at 60% HP so you know it took that personally
@@ -1969,12 +1981,7 @@ export function updateBossSystem(
         if (evolved.length > 0) {
           const mutId = evolved[0];
           boss.mutations.push(mutId);
-          const sigAtk = BOSS_MUTATIONS[mutId].signatureAttack;
-          if (!boss.attackPool.includes(sigAtk)) boss.attackPool.push(sigAtk);
-          if (mutId === 'SOLAR_OVERCLOCK' && !boss.attackPool.includes('ricochetSalvo')) {
-            boss.attackPool.push('ricochetSalvo');
-          }
-          boss.attackDeck.push(sigAtk);
+
           spawnFloatingText(
             state,
             boss.x,
@@ -1988,7 +1995,12 @@ export function updateBossSystem(
       }
     }
 
-    // Leviathan ripples shockwaves all the way down its tail when evolving
+    boss.attackPool = rotation(boss.archetype,boss.phase,boss.mutations);
+    boss.attackDeck = [...boss.attackPool].reverse();
+    boss.state = 'IDLE';
+    boss.attackCooldownMs = 300;
+    boss.consecutiveAttacks = 0;
+    boss.hazardZones = [];
     if (boss.archetype === 3 && boss.segments.length > 0) {
       boss.segments.forEach((seg, idx) => {
         spawnShockwave(state, seg.x, seg.y, 70 + idx * 8, boss.hex, 18);
@@ -2099,7 +2111,7 @@ export function updateBossSystem(
     const dx = state.player.x - boss.x;
     const dy = state.player.y - boss.y;
     const d = Math.hypot(dx, dy);
-    if (d > 1) {
+    if (d > 1 && boss.preChargeTimer > 24) {
       boss.chargeDirX = dx / d;
       boss.chargeDirY = dy / d;
     }
@@ -2157,7 +2169,7 @@ export function updateBossSystem(
   }
 
   // Patrol around inside the locked arena ring
-  if (!boss.isCharging && !boss.teleporting) {
+  if (!boss.isCharging && !boss.teleporting && !boss.cast && !boss.preChargeTimer) {
     moveBossWithPersonality(state, boss);
   }
 
@@ -2308,19 +2320,29 @@ export function updateBossSystem(
     boss.attackCooldownMs -= dtMs;
     if (boss.attackCooldownMs <= 0) {
       if (boss.consecutiveAttacks < boss.maxConsecutiveAttacks) {
+        const skill = drawNextBossAttack(boss);
+        const durationMs = skill === KITS[boss.archetype][2][1] ? 900 : 680 - boss.phase*60;
+        boss.cast = { skill, durationMs, remainingMs: durationMs, angle: boss.faceAngle };
         boss.state = 'ATTACKING';
-        executeBossSkill(state, boss, bus);
         boss.consecutiveAttacks++;
       } else {
         boss.state = 'WAITING_CLEAR_REST';
       }
     }
   } else if (boss.state === 'ATTACKING') {
-    if (!busy) {
+    if (boss.cast) {
+      boss.cast.remainingMs -= dtMs;
+      if (boss.cast.remainingMs <= 0) {
+        const {skill,angle} = boss.cast;
+        boss.lastAttack = skill;
+        boss.cast = null;
+        boss.attackFlash = 1;
+        executeBossSkill(state, boss, bus, skill, angle);
+      }
+    } else if (!busy && boss.skillChargeTimerMs <= 0 && !state.scheduledBullets.length &&
+               !boss.hazardZones.some(zone => !zone.detonated)) {
       boss.state = 'IDLE';
-      boss.attackCooldownMs = Math.round(
-        Math.max(260, 680 - boss.phase * 120) * tempoScale
-      );
+      boss.attackCooldownMs = Math.round((600 - boss.phase * 88) * tempoScale);
     }
   } else if (boss.state === 'WAITING_CLEAR_SKILL') {
     if (!busy) {
@@ -2332,14 +2354,15 @@ export function updateBossSystem(
   } else if (boss.state === 'WAITING_CLEAR_REST') {
     if (!busy) {
       boss.state = 'RESTING';
-      boss.restTimerMs = Math.round((950 + Math.random() * 400) * tempoScale);
+      boss.restDurationMs = Math.round((1720 - boss.phase*110) * tempoScale);
+      boss.restTimerMs = boss.restDurationMs;
     }
   } else if (boss.state === 'RESTING') {
     boss.restTimerMs -= dtMs;
     if (boss.restTimerMs <= 0) {
       boss.state = 'IDLE';
       boss.consecutiveAttacks = 0;
-      boss.maxConsecutiveAttacks = 3 + boss.phase;
+      boss.maxConsecutiveAttacks = 2 + boss.phase;
       boss.attackCooldownMs = Math.round(300 * tempoScale);
     }
   }

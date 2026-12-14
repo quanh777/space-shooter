@@ -158,7 +158,7 @@ export interface FactionLiveryPalette {
 
 function shellLivery(primary: number, secondary: number, accent: number, glowHex: number): FactionLiveryPalette {
   return {
-    primary: { colorHex: primary, metalness: 0.19, roughness: 0.27 },
+    primary: { colorHex: primary, metalness: 0.32, roughness: 0.45 },
     secondary: { colorHex: secondary, metalness: 0.35, roughness: 0.26 },
     accent: { colorHex: accent, metalness: 0.28, roughness: 0.25 },
     frame: { colorHex: 0x151333, metalness: 0.46, roughness: 0.28 },
@@ -168,10 +168,10 @@ function shellLivery(primary: number, secondary: number, accent: number, glowHex
 }
 
 export const FACTION_LIVERY_PALETTES: Record<ManufacturerId, FactionLiveryPalette> = {
-  NOVACORP: shellLivery(0xf6efda, 0x122947, 0xf36956, 0x51ffde),
-  AETHER: shellLivery(0xabffdb, 0x124155, 0x49bea9, 0x54ffc5),
-  IRONFORGE: shellLivery(0xfc8450, 0x3b172a, 0xffe6b5, 0xffc353),
-  VOIDTECH: shellLivery(0xb99aff, 0x26173d, 0xff83c2, 0xdb9dff),
+  NOVACORP: shellLivery(0xbfb8a3, 0x363737, 0xed6420, 0xaaffde),
+  AETHER: shellLivery(0x919c83, 0x253835, 0xefcc7a, 0x78ffde),
+  IRONFORGE: shellLivery(0xc05b30, 0x39322e, 0xf6cf92, 0xffc353),
+  VOIDTECH: shellLivery(0x8c98a0, 0x242a33, 0xd75d37, 0xb7ddff),
 };
 
 export function resolveDominantFactionLivery(state: GameState): ManufacturerId {
@@ -293,6 +293,21 @@ export function applyFactionLiveryToMaterials(
     mat.color.setHex(spec.colorHex);
     mat.metalness = spec.metalness;
     mat.roughness = spec.roughness;
+    if (!mat.userData.weathered) {
+      mat.userData.weathered = true;
+      mat.onBeforeCompile = shader => {
+        shader.vertexShader = 'varying vec3 paintPos;\n' + shader.vertexShader.replace(
+          '#include <begin_vertex>', '#include <begin_vertex>\npaintPos = position;');
+        shader.fragmentShader = 'varying vec3 paintPos;\n' + shader.fragmentShader.replace(
+          '#include <color_fragment>', `#include <color_fragment>
+          vec3 s=floor(paintPos*vec3(66.,201.,174.));
+          float grit=fract(sin(dot(s,vec3(127.1,311.7,50.3)))*437.87);
+          float wear=1.-smoothstep(.002,.012,length(fwidth(paintPos)));
+          diffuseColor.rgb *= 1.-wear*(grit*.18+.55*step(.958,grit));
+          diffuseColor.rgb += wear*.14*step(.989,grit);`);
+      };
+      mat.needsUpdate = true;
+    }
   };
 
   for (const mat of materials) {

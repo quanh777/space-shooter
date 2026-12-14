@@ -12,10 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT/'public'/'assets'
 OUT = ROOT/'previews'
 PALETTES = [
-    ('f6efda','122947','f36956','51ffde'),
-    ('abffdb','124155','49bea9','54ffc5'),
-    ('fc8450','3b172a','ffe6b5','ffc353'),
-    ('b99aff','26173d','ff83c2','db9dff')
+    ('bfb8a3','363737','ed6420','aaffde'),
+    ('919c83','253835','efcc7a','78ffde'),
+    ('c05b30','39322e','f6cf92','ffc353'),
+    ('8c98a0','242a33','d75d37','b7ddff')
 ]
 
 
@@ -160,12 +160,16 @@ def sheet():
     render(sc, OUT/'fleet.jpg')
 
 
-def cards():
+def portraits():
     for i,h in enumerate(HULLS):
         sc = studio(1120,600,7.62,10)
-        background(['10293a','133538','341c31','271844'][i])
+        background('20252a')
         place('player_vanguard',y=.15,hull=i,angle=29,tilt=-50)
         render(sc,ART/'hulls'/('hull_'+h+'.jpg'))
+
+
+def cards():
+    portraits()
     for m in MODULES:
         sc = studio(256,256,2.83 if m=='rail_sniper' else 2.36,9)
         sc.render.film_transparent = True
@@ -177,5 +181,8 @@ if __name__ == '__main__':
     if not bpy.app.background:
         raise RuntimeError('Run in a fresh background Blender process')
     OUT.mkdir(exist_ok=True)
-    sheet()
-    cards()
+    if '--portraits' in sys.argv:
+        portraits()
+    else:
+        sheet()
+        cards()

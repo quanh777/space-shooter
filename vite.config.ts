@@ -16,6 +16,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Windows locks a preview archive while it is being written.
+    watch: { ignored: ['**/previews/*.zip', '**/previews/*.mp4', '**/dist/**'] },
     open: false
   }
 });

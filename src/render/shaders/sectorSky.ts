@@ -144,6 +144,11 @@ export function createNebulaDriftMaterial(): THREE.ShaderMaterial {
         if (uDetail > .5) stars += starDust(uv + .56, 105.) * .69;
         vec3 color = base + glow * (.13 + .8 * quiet) + stars * (.28 + .94 * quiet);
         color *= 1. - .25 * uThreat + .4 * uWarp;
+        // Suspended ash in the light of distant fires along the horizon.
+        float luminance = dot(color,vec3(.23,.69,.08));
+        color = mix(color,vec3(luminance)*vec3(1.04,.99,.91),.42+.25*uMenu);
+        float ash = smoothstep(.03,.36,haze+.21*gas.y);
+        color += vec3(.25,.067,.014)*ash*top*quiet;
         color *= mix(1., .56 + .3 * quiet, uMenu);
         fragColor = vec4(color,1.);
       }

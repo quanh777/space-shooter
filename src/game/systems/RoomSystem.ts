@@ -209,9 +209,12 @@ export function spawnTacticalSquad(
   anchorPos?: { x: number; y: number }
 ): void {
   const baseAng = Math.random() * Math.PI * 2;
+  let slots = 0;
   for (let i = 0; i < specs.length; i++) {
     const ang = baseAng + (i / Math.max(1, specs.length)) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
-    const enemy = createEnemy(state, specs[i].type, false, undefined, i, specs.length, specs[i].special);
+    const escort = state.runRoomNumber >= 2 && specs[i].type === 'small' &&
+      specs[i].special === 'none' && slots < 2 && specs.length >= 3;
+    const enemy = createEnemy(state, specs[i].type, escort, undefined, escort ? ++slots : i, specs.length, specs[i].special);
     const off = computeOffscreenSpawnPoint(state, ang, (i % 2) * 55);
     enemy.x = off.x;
     enemy.y = off.y;
@@ -816,8 +819,8 @@ export function buildNextRoomDoors(state: GameState): RoomDoorOption[] {
         kind: 'boss',
         titleVi: 'ĐỘT KÍCH BOSS · BẢO TRÌ KHẨN',
         titleEn: 'BOSS GATE · REPAIR BAY',
-        rewardVi: 'Hồi ngay +40% HP & Khiên trước khi đối đầu Chiến Hạm Boss 3 Dạng',
-        rewardEn: 'Restore +40% Hull & reset Shield before 3-Stage Capital Boss',
+        rewardVi: '+25% HP · Hồi khiên',
+        rewardEn: '+25% HP · Restore shield',
         riskTagVi: `PHÒNG ${state.roomsTotalPerSector}/${state.roomsTotalPerSector} · TRÙM`,
         riskTagEn: `ROOM ${state.roomsTotalPerSector}/${state.roomsTotalPerSector} · BOSS`,
         accent: '#ff3b4e',
@@ -833,8 +836,8 @@ export function buildNextRoomDoors(state: GameState): RoomDoorOption[] {
         kind: 'boss',
         titleVi: 'ĐỘT KÍCH BOSS · ÉP XUNG CHRONO',
         titleEn: 'BOSS GATE · CHRONO SURGE',
-        rewardVi: 'Nạp đầy 100% Chrono Overdrive & +$120 vào đấu Chiến Hạm Boss',
-        rewardEn: 'Fill 100% Chrono Overdrive & +$120 Credits for Capital Boss',
+        rewardVi: '100% Chrono · +90 xu',
+        rewardEn: '100% Chrono · +90 credits',
         riskTagVi: 'PHÒNG TRÙM · HỎA LỰC',
         riskTagEn: 'BOSS · OVERCLOCK',
         accent: '#c084fc',
@@ -893,8 +896,8 @@ export function openRoomDoorSelection(state: GameState, bus?: EventBus): void {
     source: 'room_doors',
     kickerVi: `PHÒNG ${state.runRoomNumber}/${state.roomsTotalPerSector} ĐÃ HOÀN TẤT`,
     kickerEn: `CHAMBER ${state.runRoomNumber}/${state.roomsTotalPerSector} CLEARED`,
-    titleVi: 'CHỌN CỬA DỊCH CHUYỂN TIẾP THEO',
-    titleEn: 'SELECT NEXT WARP CHAMBER',
+    titleVi: 'CHỌN TUYẾN',
+    titleEn: 'SELECT ROUTE',
     reasonVi: `Bạn đã dọn sạch quái Phòng ${state.runRoomNumber}/${state.roomsTotalPerSector} và thu đủ chiến lợi phẩm. Chọn 1 cổng để nhảy tiếp.`,
     reasonEn: `Chamber ${state.runRoomNumber}/${state.roomsTotalPerSector} cleared & all loot secured. Pick your next Warp Gate.`,
   };

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { JumpCorridor } from './JumpCorridor';
+import { dryDock } from './DryDock';
+import { CombatSignals } from './CombatSignals';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -454,6 +457,12 @@ export class SceneManager {
   private vfx: VFXSystem;
   private playerVisual: PlayerVisualRefs;
   private hangarDock: THREE.Group;
+  private previewYaw = 0;
+  private previewTarget = 0;
+
+  rotatePreview(): void {
+    this.previewTarget += Math.PI / 2;
+  }
   private hangarSelectMarker: THREE.Mesh;
   private stormRingGroup: THREE.Group;
   private stormFloorMesh: THREE.Mesh;
@@ -522,15 +531,8 @@ export class SceneManager {
   private aimReticleGroup!: THREE.Group;
   private aimReticleRing!: THREE.Mesh;
   private aimSightLine!: THREE.Line;
-  private warpTunnelGroup!: THREE.Group;
-  private warpStreakMat!: THREE.MeshBasicMaterial;
-  private warpStreaks: Array<{
-    mesh: THREE.Mesh;
-    angle: number;
-    radius: number;
-    z: number;
-    speed: number;
-  }> = [];
+  private readonly corridor = new JumpCorridor();
+  private readonly signals = new CombatSignals();
 
   // Ring buffer of screen-space shockwaves piped straight into TacticalPostPass uShocks[3]
   private shockSlots: THREE.Vector4[] = [
@@ -688,7 +690,7 @@ export class SceneManager {
     this.playerVisual = createPlayerVisual();
     this.scene.add(this.playerVisual.root);
 
-    this.hangarDock = this.createHangarDockGroup();
+    this.hangarDock = dryDock();
     this.hangarDock.visible = false;
     this.scene.add(this.hangarDock);
 
@@ -1238,7 +1240,8 @@ export class SceneManager {
             Math.min(1, state.warpTransition.elapsedMs / Math.max(1, state.warpTransition.durationMs))
         )
       : 0;
-    this.updateWarpTunnel(state, warpBell, frameDt);
+    this.corridor.sync(state.warpTransition);
+    this.signals.sync(state);
     this.vfx.group.visible = state.phase !== 'SHOP';
     this.vfx.update(state, this.elapsedSec, frameDt, this.playerVisual);
     this.updateDynamicCamera(state, frameDt);
@@ -1267,34 +1270,7 @@ export class SceneManager {
     this.composer.render();
   }
 
-  private createHangarDockGroup(): THREE.Group {
-    const dock = new THREE.Group();
-    // Closed ripples and drifting plankton share the dock's slow rotation.
-    const threads: number[] = [];
-    const pearls: number[] = [];
-    const steps = 180;
-    for (let band = 0; band < 12; band++) {
-      for (let i = 0; i <= steps; i++) {
-        const a = (i / steps) * Math.PI * 2;
-        const wave = Math.sin(3 * a + band * 0.34);
-        const r = 2.75 + band * 0.21 + 0.32 * wave + 0.13 * Math.cos(5 * a - band * 0.22);
-        const x = r * Math.cos(a);
-        const z = r * Math.sin(a);
-        const y = 0.14 * Math.sin(2 * a + band * 0.46);
-        if (i > 0) threads.push(x, y, z);
-        if (i < steps) threads.push(x, y, z);
-        if ((i * 7 + band * 11) % 23 === 0) pearls.push(x, y + 0.15 + wave * 0.15, z);
-      }
-    }
-    const geometry = (positions: number[]) => new THREE.BufferGeometry()
-      .setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    const blend = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
-    dock.add(new THREE.LineSegments(geometry(threads),
-      new THREE.LineBasicMaterial({ ...blend, color: 0x4fffd9, opacity: 0.18 })));
-    dock.add(new THREE.Points(geometry(pearls),
-      new THREE.PointsMaterial({ ...blend, color: 0xb5fff3, size: 0.034, opacity: 0.85 })));
-    return dock;
-  }
+
 
   private createStormRingGroup(): {
     group: THREE.Group;
@@ -1532,12 +1508,15 @@ export class SceneManager {
       const menuHex = HULL_CATALOG[selectedHull]?.accentHex ?? 0x38e8ff;
       this.hangarDock.visible = true;
       this.hangarDock.position.set(0, -0.35, 0);
-      this.hangarDock.rotation.y = this.elapsedSec * 0.22;
+      this.hangarDock.rotation.y = this.elapsedSec * .016;
+      const bayX = THREE.MathUtils.smoothstep(this.camera.aspect, .86, 1.6) * .96;
+      this.hangarDock.position.x = bayX;
       this.hangarSelectMarker.visible = false;
       this.playerVisual.shieldMesh.visible = false;
 
-      this.playerVisual.root.position.set(0, 0.72 + Math.sin(this.elapsedSec * 1.9) * 0.14, 0);
-      this.playerVisual.root.rotation.y = 0.48 + this.elapsedSec * 0.20;
+      this.playerVisual.root.position.set(bayX, 0.72 + Math.sin(this.elapsedSec * 1.9) * 0.14, 0);
+      this.previewYaw += (this.previewTarget - this.previewYaw) * (1 - Math.exp(-frameDt * 8));
+      this.playerVisual.root.rotation.y = this.previewYaw + .64 + Math.sin(this.elapsedSec * .19) * .34;
       this.playerVisual.shipTilt.rotation.x = Math.sin(this.elapsedSec * 1.1) * 0.08;
       this.playerVisual.shipTilt.scale.setScalar(Math.min(1.18, this.camera.aspect * 1.48));
 
@@ -1581,7 +1560,7 @@ export class SceneManager {
     if (state.phase === 'SHOP') {
       this.hangarDock.visible = true;
       this.hangarDock.position.set(wx, 0, wz);
-      this.hangarDock.rotation.y = this.elapsedSec * 0.16;
+      this.hangarDock.rotation.y = this.elapsedSec * 0.025;
 
       this.playerVisual.root.position.set(wx, 0.55 + Math.sin(this.elapsedSec * 2.2) * 0.10, wz);
       this.playerVisual.root.rotation.y = Math.PI * 0.5 + Math.sin(this.elapsedSec * 0.38) * 0.08;
@@ -1645,7 +1624,7 @@ export class SceneManager {
       (p.dashActive ? 1.25 : 1.0) * hullPop,
       hullPop,
       (p.dashActive ? 0.78 : 1.0) * hullPop
-    );
+    ).multiplyScalar(1 + warpBell * 1.36);
 
     if (!this.playerVisual.usingBlenderGltf) {
       const recoilOffset = p.shotRecoil * 0.42;
@@ -1710,7 +1689,7 @@ export class SceneManager {
   }
 
   private acquireEnemyVisual(e: EnemyEntity): EnemyVisualRefs {
-    const key = `${e.type}:${e.isMinion ? 1 : 0}:${e.canDrop ? 1 : 0}`;
+    const key = `${e.type}:${e.escort?.role ?? 'regular'}:${e.canDrop ? 1 : 0}`;
     const bucket = this.enemyVisualPool.get(key);
     let vis = bucket && bucket.length > 0 ? bucket.pop()! : undefined;
     if (!vis) {
@@ -1777,7 +1756,7 @@ export class SceneManager {
       vis.root.position.set(wx, 0.4 + Math.sin(e.anim * 0.8) * 0.16, wz);
 
       if (e.isMinion) {
-        vis.bodyGroup.rotation.y = e.anim * 0.7;
+        vis.bodyGroup.rotation.y = -e.faceAngle;
         if (vis.orbitGroup) vis.orbitGroup.rotation.y = -e.anim * 1.4;
       } else {
         // Every proper warship (yes, including the sniper) points its +X nose straight at you
@@ -2078,6 +2057,7 @@ export class SceneManager {
 
     if (refs.animator) {
       const charging =
+        boss.cast !== null ||
         boss.laserCharging ||
         boss.preChargeTimer > 0 ||
         boss.skillChargeTimerMs > 0 ||
@@ -2986,59 +2966,7 @@ export class SceneManager {
     this.scene.add(this.aimReticleGroup);
     this.aimSightLine = this.createZeroGcLine(0x38e8ff, 0.34);
 
-    // Pre-baked 84 hyperspace streaks so room warps never hitch on allocation
-    this.warpTunnelGroup = new THREE.Group();
-    const streakGeo = new THREE.BoxGeometry(0.055, 0.055, 5.8);
-    this.warpStreakMat = new THREE.MeshBasicMaterial({
-      color: 0x8cf4ff,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    for (let i = 0; i < 84; i++) {
-      const angle = (i / 84) * Math.PI * 2 + (i % 7) * 0.19;
-      const radius = 5.4 + (i % 9) * 1.35;
-      const z = ((i * 7.3) % 52) - 26;
-      const mesh = new THREE.Mesh(streakGeo, this.warpStreakMat);
-      mesh.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.55, z);
-      this.warpTunnelGroup.add(mesh);
-      this.warpStreaks.push({
-        mesh,
-        angle,
-        radius,
-        z,
-        speed: 68 + (i % 5) * 16,
-      });
-    }
-    this.warpTunnelGroup.visible = false;
-    this.scene.add(this.warpTunnelGroup);
-  }
-
-  private updateWarpTunnel(state: GameState, warpBell: number, frameDt: number): void {
-    if (warpBell <= 0.01) {
-      this.warpTunnelGroup.visible = false;
-      return;
-    }
-    this.warpTunnelGroup.visible = true;
-    const pwx = arenaToWorldX(state.player.x);
-    const pwz = arenaToWorldZ(state.player.y);
-    this.warpTunnelGroup.position.set(pwx, 2.2, pwz);
-    this.warpTunnelGroup.rotation.y = -state.player.facingAngle + Math.PI * 0.5;
-    this.warpStreakMat.color.setHex(state.warpTransition.accentHex).lerp(new THREE.Color(0xeefcff), 0.55);
-    this.warpStreakMat.opacity = Math.min(0.95, warpBell * 0.94);
-    const lenScale = 1.0 + warpBell * 3.4;
-    const radExpand = 1 + warpBell * 0.48;
-    for (const s of this.warpStreaks) {
-      s.z += s.speed * frameDt * (1.2 + warpBell * 2.8);
-      if (s.z > 28) s.z -= 56;
-      s.mesh.position.set(
-        Math.cos(s.angle) * s.radius * radExpand,
-        Math.sin(s.angle) * s.radius * 0.55 * radExpand,
-        s.z
-      );
-      s.mesh.scale.set(1, 1, lenScale);
-    }
+    this.scene.add(this.corridor, this.signals);
   }
 
   private syncV19WorldObjects(state: GameState, frameDt: number): void {

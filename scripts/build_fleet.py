@@ -158,7 +158,44 @@ def animate(parts, clips):
         lib.finalize_action_to_nla(rig,clip)
 
 
+def panel(mat,x,y,z,length,width,angle=0,height=.055):
+    c,s = cos(angle),sin(angle)
+    outline = [(-.5,-.32),(-.39,-.5),(.27,-.5),(.5,-.22),(.5,.32),(.33,.5),(-.41,.5),(-.5,.36)]
+    rows = []
+    for dz,k in [(0,.91),(.12,1),(.81,1),(1,.92)]:
+        rows.append([(x+k*(u*length*c-v*width*s),y+k*(u*length*s+v*width*c),z+height*dz)
+                     for u,v in outline])
+    surface('FlightPlates',mat,rows)
+
+
+def field_armor():
+    # Rolled bevels, exposed fasteners and offset service panels.
+    for side in (-1,1):
+        panel(dark,-.66,.54*side,.114,1.55,.44,-.14*side,.18)
+        panel(shell,-.53,.54*side,.28,1.13,.398,-.14*side,.085)
+        panel(accent,-.96,.60*side,.367,.18,.38,-.14*side,.012)
+        panel(frame,-.45,.53*side,.365,.50,.26,-.14*side,.016)
+        for i in range(6):
+            panel(gold,-.64+i*.072,side*(.56-.01*i),.383,.034,.227,-.22*side,.018)
+        for i in range(4):
+            panel(dark,-1.52+i*.087,side*.47,.22,.06,.31,-.24*side,.063)
+        panel(frame,.47,.374*side,.145,1.16,.23,-.34*side,.17)
+        panel(shell,.55,.344*side,.303,.83,.173,-.34*side,.042)
+        for i in range(3):
+            panel(accent,.36+i*.093,side*(.413-i*.034),.345,.05,.16,-.5*side,.01)
+        for i in range(6):
+            bead('Bolts',gold,(-1+i*.18,(.46-.025*i)*side,.374),(.018,.018,.011),n=8)
+        panel(frame,-.43,side*.84,.105,.95,.205,-.92*side,.102)
+        panel(shell,-.44,side*.84,.204,.85,.185,-.92*side,.038)
+        panel(accent,-.61,side*1.065,.244,.14,.17,-.92*side,.015)
+    panel(frame,-.81,0,.34,.8,.59,0,.109)
+    for i in range(5):
+        panel(gold,-1.09+i*.119,0,.45,.072,.48,0,.024)
+    panel(glow,-.8,0,.477,.54,.035,0,.01)
+
+
 def player():
+    field_armor()
     # Central nautilus shell, a smoked lens and paired siphons.
     bead('Keel',dark,(-.14,0,0),(1.47,.50,.31),n=32)
     blade('StockHullShell',shell,[(-1.42,0,.08,.03),(-.78,0,.11,.47),(.16,0,.12,.53),(.99,0,.03,.22),(1.46,0,0,.006)],.53,n=24)
@@ -223,24 +260,46 @@ def player():
 
 
 ENEMY_COLORS = {
-    'small': ('fa5775','3a1237','ffbc69','ff482c'),
-    'medium': ('bf78e5','311546','ff6788','ff4992'),
-    'large': ('fe7546','4b2137','ffca65','ff3421'),
-    'elite': ('fadd88','43204f','fa4681','ff1969'),
-    'splitter': ('fc829d','3c214e','fff5c2','fa4872'),
+    'small': ('d45032','302622','ceaa79','ff482c'),
+    'medium': ('955953','292632','c2af93','ff4992'),
+    'large': ('c96835','352928','e0b562','ff3421'),
+    'elite': ('d3ae66','373235','a3362b','ff1969'),
+    'splitter': ('c36c5c','322930','ddc8a4','fa4872'),
 }
 BOSS_COLORS = {
-    'destroyer': ('d6385e','361734','ffab78','ff274b'),
-    'summoner': ('ac74df','23173d','ff989a','ef50ff'),
-    'overlord': ('ffd478','45273d','fff2cc','ff7a13'),
-    'leviathan': ('2aa99b','0b2640','b6f9d9','18ffb9'),
-    'gemini': ('79bff6','1c1941','efd9fc','51e7ff'),
-    'bastion': ('f7833b','431937','ffedba','ff8116'),
+    'destroyer': ('aa3829','291f1d','ccb088','ff274b'),
+    'summoner': ('785968','28232c','c7ac93','ef50ff'),
+    'overlord': ('b38c52','352a26','ded1ab','ff7a13'),
+    'leviathan': ('47817a','1c2b30','abb89f','18ffb9'),
+    'gemini': ('648694','20282f','c6be9c','51e7ff'),
+    'bastion': ('bb612c','392e29','cec1a3','ff8116'),
 }
+
+
+def reactor_armor(boss):
+    # Ceramic segments on a recessed race, with alternating cooling slats and status lights.
+    count = 12 if boss else 6
+    for i in range(count):
+        a = tau*(i+.5)/count
+        c,s = cos(a),sin(a)
+        width = .31 if boss else .48
+        panel(dark,.67*c,.67*s,.31,.42,width,a,.128)
+        panel(accent if i%3==0 else shell,.68*c,.68*s,.431,.343,width*.87,a,.077)
+        if boss:
+            for j in (-1,0,1):
+                r = .70+j*.077
+                panel(glow if j==0 and i%3==1 else dark,r*c,r*s,.503,.044,.208,a,.027)
+            bead('Rivets',gold,(.565*c,.565*s,.51),(.04,.04,.029),n=8)
+    if boss:
+        for side in (-1,1):
+            panel(dark,-.6,.58*side,.16,.88,.33,-.61*side,.195)
+            for k in range(4):
+                panel(gold,-.914+k*.091,(.79-k*.063)*side,.346,.046,.271,-.61*side,.042)
 
 
 def creature(label):
     boss = label in BOSSES
+    reactor_armor(boss)
     # Eye and concentric limbus. Shader replacement requires a separate core mesh.
     bead('Mantle',dark,(-.1,0,0),(1.12,.82,.45),n=24)
     for side in [-1,1]:
@@ -469,13 +528,15 @@ def build(model):
     elif model in PROPS:
         light = ['56fff3','ff2957','ff8251','55ffaf','4cf3aa','4bffdc','ffd870','fa3754',
                  'ff4955','ffad47','68b9ff','49ffe6'][PROPS.index(model)]
-    shell = paint('ShipHull_Primary',main,.19,.27)
+    if kind == 'player':
+        main, second, trim, light = 'bfb8a3','363737','ed6420','aaffde'
+    shell = paint('ShipHull_Primary',main,.32,.45)
     dark = paint('ShipHull_Secondary',second,.35,.26)
     frame = paint('ShipHull_Frame','151333',.46,.28)
     accent = paint('ShipHull_Accent',trim,.28,.25)
     glow = paint('EnergyCrystal' if model=='prop_powerup_pod' else 'ShipHull_Glow',light,.12,.22,2.1)
-    gold = paint('Sunlit_Nacre','f7bb62',.72,.24)
-    glass = paint('Opal_Canopy','17647a',.59,.14)
+    gold = paint('Sunlit_Nacre','96816a' if kind in ('player','enemy','boss') else 'f7bb62',.65,.39)
+    glass = paint('Opal_Canopy','15313b' if kind=='player' else '17647a',.59,.14)
     clips = ['Idle']
     if kind == 'player':
         player()

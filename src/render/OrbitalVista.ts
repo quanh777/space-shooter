@@ -137,7 +137,7 @@ export class OrbitalVista extends THREE.Group {
   }
 
   update(camera: THREE.PerspectiveCamera, map: SectorMapState, time: number,
-    x: number, z: number, hangar: boolean): void {
+    x: number, z: number, hangar: boolean, warp = 0): void {
     const { aspect } = camera;
     const depth = camera.position.y + 89;
     const height = depth * 2 / camera.projectionMatrix.elements[5];
@@ -159,6 +159,10 @@ export class OrbitalVista extends THREE.Group {
       (-.265 + .074 * Math.sin((z+b.z)*.022)) * height, -depth);
     this.moon.scale.setScalar(.06 * height * size * b.scale);
     this.moon.rotation.set(.32, -.04*time, -.5);
+    for (const object of [this.giant,this.moon]) {
+      object.position.x *= 1 + warp * 3;
+      object.position.y *= 1 + warp * 3;
+    }
     for (const body of [this.globe, this.moon]) {
       const u = body.material.uniforms;
       u.uTime.value = time;

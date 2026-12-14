@@ -1,0 +1,180 @@
+/* Dry dock instruments. Keep high contrast paint on the edges of the playfield. */
+:root {
+  --bone:#f3ead7; --steel:#b5b6ae; --amber:#ff802e; --amber-dim:#f779262a;
+  --cyan:#90e1df; --bg-void:#0a0c0d; --panel-solid:#16191b; --panel-elev:#272928;
+  --border-dim:#dbd0b936; --border-hi:#ff9348a8;
+  --paint:repeating-linear-gradient(118deg,#ff8431 0 5px,transparent 5px 10px);
+  --slab:linear-gradient(116deg,#343737f5,#171a1bf7 64%,#282b2bf7);
+  --gutter:clamp(22px,3.3vw,70px);
+  --display:Impact,'Arial Narrow','Chakra Petch',sans-serif;
+}
+#mainMenu {padding:0;display:grid;grid-template-rows:auto 1fr auto;justify-content:stretch;isolation:isolate}
+#mainMenu .hangar-vignette {
+  background:linear-gradient(90deg,#0c0d0ff5, #121416bd 20%,transparent 46%),
+    linear-gradient(0deg,#0b0c0ff5,transparent 28%,transparent 75%,#111316b0),
+    radial-gradient(ellipse at 58% 46%,transparent 32%,#101013b0);
+}
+#mainMenu::before {
+  content:"";position:absolute;inset:0;z-index:2;opacity:.16;pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 192 192' xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23t)' opacity='.7' d='M0 0h192v192H0z'/%3E%3C/svg%3E");
+}
+#mainMenu .hangar-top-bar {padding:24px calc(var(--gutter) + 196px) 0 var(--gutter);align-items:flex-start}
+#mainMenu .hangar-brand {display:flex;flex-direction:row;gap:15px;align-items:center}
+.fleet-insignia {color:var(--amber);width:clamp(52px,5.5vw,92px)}
+#mainMenu .hangar-title {font:400 clamp(30px,3.4vw,64px)/.96 var(--display);letter-spacing:.033em;color:var(--bone);transform:skew(-6deg);text-shadow:1px 2px 0 #0008}
+#mainMenu .hangar-title span {display:block;color:inherit;font:inherit;font-size:.58em;letter-spacing:.14em}
+#globalTopBar {top:24px;right:var(--gutter);gap:4px}
+#mainMenu :is(.hangar-util-bar,.hangar-icon-row) {gap:4px}
+#globalTopBar .tac-btn, #mainMenu .hangar-util-bar .btn, #rotateHull, #hudLayer .hud-mini-btn, #pauseOverlay button.btn {
+  background:var(--slab);border:1px solid #ded8c131;box-shadow:inset 0 1px #fff1;
+  color:#e5dfce;border-radius:2px;clip-path:var(--cut-sm);
+}
+#mainMenu .shard-pill {color:#ffab5b;margin-right:8px}
+#globalTopBar .gpu-warn-btn,#globalTopBar .muted {color:var(--amber)}
+#mainMenu .hangar-mid-stage {padding:0 var(--gutter);position:relative;min-height:0;align-self:stretch}
+.fleet-selector {display:grid;gap:clamp(12px,3vh,29px);width:clamp(235px,22vw,360px);pointer-events:auto}
+#mainMenu #hangarSpecCard {background:none;backdrop-filter:none;padding:0;width:100%;gap:16px}
+#mainMenu .spec-hull-name {font-size:clamp(19px,1.66vw,32px);font-weight:800;color:var(--bone);letter-spacing:-.02em;line-height:1.14}
+#mainMenu .spec-hull-name::before {content:"";display:block;width:70px;height:7px;background:var(--paint);margin-bottom:13px}
+#mainMenu .spec-bars {display:grid;grid-template-columns:1fr;gap:6px}
+#mainMenu .spec-stat-row {display:grid;grid-template-columns:22px 1fr;gap:12px}
+#mainMenu .spec-stat-label svg {color:#c3c5bb}
+#mainMenu .spec-stat-track {height:8px;background:#b4b4a632;border-radius:0;mask-image:repeating-linear-gradient(90deg,black 0 8.9%,transparent 8.9% 10%)}
+#mainMenu .spec-stat-fill {background:var(--bone);box-shadow:none;border-radius:0}
+#mainMenu #hullSelectorGrid {width:100%;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#mainMenu #hullSelectorGrid .hull-card {background:#191e20;border:1px solid #d9d1c13d;border-radius:0;clip-path:var(--cut-sm);opacity:1;filter:none;box-shadow:none}
+#mainMenu #hullSelectorGrid .hull-art-wrap {aspect-ratio:1.61;height:auto;border-radius:0;max-height:12vh}
+#hullSelectorGrid .hull-card.locked img {filter:saturate(.46) brightness(.78)}
+#mainMenu #hullSelectorGrid .hull-card-cost {border-radius:1px;font:700 11px var(--font-mono);background:#0b0e10e6;color:#efe7d6}
+#mainMenu #hullSelectorGrid .hull-card.selected {border-color:var(--amber);background:var(--amber)}
+#mainMenu #hullSelectorGrid .selected .hull-card-cost {background:var(--amber);color:#171819}
+#mainMenu #hullSelectorGrid .hull-card:is(:hover,:focus-visible) {border-color:var(--bone)}
+#rotateHull {pointer-events:auto;cursor:pointer;position:absolute;right:var(--gutter);top:47%;width:54px;height:46px}
+#rotateHull svg {width:30px}
+#mainMenu .hangar-bottom-dock {margin:0;justify-content:space-between;gap:20px;align-items:center;padding:clamp(14px,2.6vh,30px) var(--gutter);
+  background:linear-gradient(90deg,#141617ed,#20232594,#141617e8);border-block:1px solid #ddcfb636}
+.loadout-strip {display:flex;align-items:center;gap:22px}
+#mainMenu #starterRack {margin:0;position:static;flex-direction:row;gap:6px}
+#mainMenu #starterRack button {width:clamp(44px,4.6vw,74px);background:var(--slab);border:1px solid #d8d0bf3d;clip-path:var(--cut-sm);border-radius:1px}
+#mainMenu #starterRack button[aria-pressed=true] {border-color:var(--amber);box-shadow:inset 0 -4px var(--amber);background:#573621}
+#mainMenu #starterRack button::after {display:none}
+#loadoutName {font:700 clamp(14px,1.3vw,22px)/1.25 var(--font-head);max-width:22vw;color:var(--bone)}
+#mainMenu #heroActions {margin:0;display:flex;gap:9px;flex-direction:row;width:auto}
+#mainMenu #heroActions button {border-radius:0;clip-path:var(--cut-md);height:clamp(54px,7.7vh,84px);width:64px;background:var(--slab);color:var(--bone);border:1px solid #fff3}
+#mainMenu #heroActions #playBtn,#pauseOverlay #pauseResumeBtn {background:linear-gradient(112deg,#ffac4c,#ff7128);color:#1b1916;box-shadow:inset 0 2px #ffdb9288,inset 0 -4px #a33b20}
+#mainMenu #heroActions #playBtn {width:clamp(146px,16vw,280px);position:relative}
+#mainMenu #playBtn::after {content:"";position:absolute;inset:0 0 0 auto;width:26%;background:repeating-linear-gradient(115deg,transparent 0 6px,#1b161330 6px 11px)}
+#mainMenu button:hover,#globalTopBar button:hover,#pauseOverlay button:hover,#hudLayer .hud-mini-btn:hover {filter:brightness(1.36);cursor:pointer}
+body button:focus-visible {outline:2px solid #ffb967;outline-offset:-4px}
+body .icon-hint {background:#191b1c;border:1px solid #655a4e;border-left:3px solid var(--amber);border-radius:1px}
+#hudLayer :is(.ow-objective-bar,.ow-radar-widget,.hud-controls-row,.ow-ability-tile,.ow-shield-tile,.ow-boss-bar,.onboarding-card,.raid-obj-hud,.combo-hud) {
+  border-radius:0;background:#111416de;border:1px solid #ede4cf44;clip-path:var(--cut-md);box-shadow:inset 0 2px #ffffff10;
+}
+#hudLayer .ow-objective-bar {border-top:2px solid var(--amber);gap:12px}
+#hudLayer .ow-obj-label svg,#hudLayer .ow-en-tag svg {color:#d7cfbb}
+#hudLayer .hud-mini-btn.active {color:#ff9f45;background:#4a301e}
+#hudLayer .ow-hero-cluster,#hudLayer .ow-abilities-cluster {transform:none}
+#hudLayer .ow-hp-fill {background:#eee9d7}
+#hudLayer .ow-tile-key {bottom:1px}
+#hudLayer :is(.ow-ability-tile,.ow-shield-tile) {padding-bottom:10px}
+#hudLayer .ow-hp-num {font-family:var(--display);font-weight:400;letter-spacing:.05em}
+#hudLayer .ow-boss-bar {width:min(460px,60vw);padding:6px 13px;position:relative;overflow:visible;clip-path:none}
+#bossBarContainer .boss-mutators-row {margin-left:auto}
+#bossBarContainer .boss-mutator-pill {display:flex;border-radius:0;padding:1px;background:none}
+#bossBarContainer .boss-mutator-pill svg {width:14px;height:14px}
+#hudLayer .ow-top-center:has(#bossBarContainer:not(.hidden)) #hudXpWrap {display:none}
+#hudLayer .ow-top-center:has(#bossBarContainer:not(.hidden)) {gap:4px}
+#bossBarContainer .boss-name {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#castMeter {display:flex;gap:7px;align-items:center;color:#ff9046;margin-top:3px}
+#castMeter[data-skill=rest] {color:#7be6c4}
+#castMeter svg {width:16px;height:16px;display:block}
+#castMeter i,#warpJumpKicker {height:4px;display:block;background:currentColor;transform-origin:left;transform:scaleX(var(--progress,0))}
+#castMeter i {flex:1}
+#hudLayer #warpJumpBanner {top:auto;bottom:14%;border:0;box-shadow:none;background:#080d10cf;border-radius:0;padding:12px 24px;clip-path:var(--cut-md);width:min(360px,78vw)}
+#warpJumpTitle {font-size:16px;color:var(--bone)}
+#warpJumpZone {display:none}
+body:has(#warpJumpBanner:not(.hidden)) :is(#floatingLayer,#offscreenMarkers,.ow-kill-feed) {visibility:hidden}
+#warpJumpKicker {color:var(--warp-accent);margin-bottom:8px}
+#hudLayer:has(#warpJumpBanner:not(.hidden)) :is(.ow-top-left,.ow-top-center,.ow-hero-cluster,.ow-abilities-cluster,.ow-ult-dock,.combo-hud) {opacity:0;pointer-events:none}
+body .modal-backdrop {background:#08090bc7;backdrop-filter:blur(6px) saturate(.44)}
+body :is(.modal-card,#pauseOverlay .pause-card,.quick-draft-shell,.room-select-shell,.gameover-shell,.garage-panel,.shop-shell) {
+  background:var(--slab);border:1px solid #dac6a744;border-top:3px solid var(--amber);border-radius:1px;
+  box-shadow:0 24px 68px #0008;clip-path:var(--cut-lg);color:var(--bone)
+}
+body :is(.modal-title,.quick-draft-title,.gameover-title) {color:var(--bone);text-shadow:none;letter-spacing:.015em}
+body .modal-card .panel-kicker {display:none}
+body :is(.quick-draft-card,.room-door-card,.ow-game-card,.meta-forge-hull-card,.go-mini-stat,.achievement-card,.garage-inspector-panel) {
+  background:linear-gradient(150deg,#353939,#191c1e);border-radius:1px;clip-path:var(--cut-md);border:1px solid #dfcab243
+}
+body :is(.quick-draft-card,.room-door-card,.ow-game-card):is(:hover,:focus-visible) {border-color:var(--amber);box-shadow:inset 0 -4px var(--amber)}
+body .qd-hotkey,body .door-zone-pill,body .door-risk-tag {border-radius:1px;background:#141618e0;color:var(--bone)}
+#pauseOverlay .pause-card {width:min(440px,92vw);padding:28px}
+#pauseOverlay .pause-settings {gap:6px}
+#pauseOverlay .pause-settings button[aria-pressed=true] {color:var(--amber);border-color:var(--amber)}
+#pauseOverlay .pause-actions .btn {min-height:54px}
+#pauseOverlay #pauseGpuHelpBtn {padding:4px;width:30px;height:30px;overflow:hidden}
+#gameOverScreen .go-big-score {color:var(--amber)}
+#roomSelectScreen .door-body {display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;padding:14px}
+#roomSelectScreen .door-risk-tag {grid-row:span 2;display:grid;place-items:center;background:none;border:none;color:var(--door-accent);padding:0}
+#roomSelectScreen .door-risk-tag svg {width:31px;height:31px}
+#roomSelectScreen .door-title {font-size:18px;letter-spacing:0;text-transform:none}
+#roomSelectScreen .door-reward svg {width:1em;height:1em;vertical-align:-.16em}
+#roomSelectScreen .door-reward {margin:0;color:var(--bone);font:600 12px var(--font-mono)}
+#roomSelectScreen .door-zone-pill {font-size:11px}
+@media (min-width:761px) {
+  #mainMenu .hangar-top-bar,#mainMenu .hangar-bottom-dock {flex-direction:row}
+}
+@media(max-width:940px) {
+  #mainMenu .hangar-brand {gap:6px}
+  #mainMenu .hangar-util-bar {gap:3px}
+  #mainMenu .hangar-util-bar .btn,#globalTopBar .tac-btn {height:34px;width:34px}
+  #mainMenu .hangar-top-bar {padding-right:calc(var(--gutter) + 164px)}
+  #loadoutName {display:none}
+  .fleet-selector {width:200px}
+}
+@media(max-width:760px) and (orientation:portrait) {
+  :root {--gutter:16px}
+  #mainMenu .hangar-top-bar {display:block;padding:15px var(--gutter) 0}
+  #mainMenu .hangar-brand {align-items:center;gap:10px}
+  #mainMenu .hangar-title {font-size:25px}
+  #mainMenu .fleet-insignia {width:42px}
+  #globalTopBar {top:16px;gap:3px}
+  #mainMenu .hangar-util-bar {margin-top:12px;width:100%;justify-content:space-between}
+  #mainMenu .hangar-mid-stage {align-items:flex-end;padding:0 var(--gutter) 18px}
+  .fleet-selector {width:100%;gap:11px}
+  #mainMenu .spec-hull-name {font-size:16px}
+  #mainMenu .spec-hull-name::before {display:none}
+  #mainMenu .spec-bars {grid-template-columns:repeat(3,1fr);gap:8px}
+  #mainMenu .spec-stat-row {grid-template-columns:16px 1fr;gap:6px}
+  #mainMenu #hangarSpecCard {gap:6px}
+  #mainMenu #hullSelectorGrid {grid-template-columns:repeat(4,1fr);gap:4px}
+  #mainMenu #hullSelectorGrid .hull-art-wrap {aspect-ratio:1.18}
+  #mainMenu .hangar-bottom-dock {flex-direction:column;gap:12px;padding:12px 16px max(14px,env(safe-area-inset-bottom))}
+  #mainMenu #starterRack button {width:min(15vw,6.4vh)}
+  #mainMenu #heroActions #playBtn {width:52vw}
+  #mainMenu #heroActions button {height:48px}
+  #mainMenu #rotateHull {top:7%;width:40px;height:40px}
+  #mainMenu .hangar-vignette {background:linear-gradient(#111317e0,transparent 31%,transparent 50%,#101214ee 73%)}
+  #hudLayer .ow-objective-bar {gap:4px}
+  #hudLayer .ow-boss-bar {width:64vw}
+}
+@media(max-height:560px) and (orientation:landscape) {
+  :root {--gutter:12px}
+  #mainMenu .hangar-top-bar {padding:9px 163px 0 12px;min-height:0;flex-direction:row}
+  #globalTopBar {top:10px}
+  #mainMenu .hangar-title {font-size:22px}
+  #mainMenu .fleet-insignia {width:36px}
+  .fleet-selector {gap:6px;width:24vw}
+  #mainMenu #hangarSpecCard {gap:5px}
+  #mainMenu .spec-hull-name {font-size:13px}
+  #mainMenu .spec-hull-name::before {display:none}
+  #mainMenu .spec-bars {gap:1px}
+  #mainMenu .spec-stat-row {height:16px}
+  #mainMenu .hangar-bottom-dock {padding:7px 12px;flex-direction:row}
+  #mainMenu #starterRack button {width:38px}
+  #mainMenu #heroActions button {height:40px}
+  #mainMenu #heroActions #playBtn {width:112px}
+}
+@media(prefers-reduced-motion:reduce){
+  #mainMenu *, .modal-backdrop * {animation:none!important;transition:none!important}
+}

@@ -590,7 +590,7 @@ export class BackdropSystem {
 
     const sx = hangar ? 0 : playerWX + this.warpTravelX * .65;
     const sz = hangar ? 0 : playerWZ + this.warpTravelZ * .65;
-    this.vista.update(camera, state.sectorMap, elapsedSec, sx, sz, hangar);
+    this.vista.update(camera, state.sectorMap, elapsedSec, sx, sz, hangar, warpBell);
     const sky = this.sky.uniforms;
     sky.uOffset.value.set(sx * .0013, -sz * .0013);
     sky.uTime.value = this.warpSmokeTime;
@@ -600,7 +600,7 @@ export class BackdropSystem {
     if (boss) sky.uBossTint.value.setHex(boss.hex);
     const threat = boss ? 1 : 0;
     this.rays.update(elapsedSec, playerWX, playerWZ, this.quality,
-      hangar ? 0 : (1 - warpBell) * (1 - .64 * sky.uThreat.value));
+      hangar || state.sectorMap.biomeId !== 'emerald_veil' ? 0 : (1 - warpBell) * (1 - sky.uThreat.value));
     sky.uThreat.value += (threat - sky.uThreat.value) * (1 - Math.exp(-dtSec * 2.6));
 
     // Snap the deck in 10u grid steps shifted by warp distance so floor lines race under your wings

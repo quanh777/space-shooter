@@ -15,6 +15,7 @@ import type {
   EnemyType,
   GameState,
 } from '../types';
+import { ESCORT_COLORS, updateEscort } from './Escorts';
 import { resolveCircleContactImpulse } from './RigidContact2D';
 
 const ROLE_BY_TYPE: Record<Exclude<EnemyType, 'boss'>, EnemyTacticalRole> = {
@@ -239,6 +240,10 @@ export function createEnemy(
     id,
     type,
     isMinion,
+    escort: isMinion ? {
+      role: slotIndex === 0 && state.boss ? 'guard' : slotIndex % 2 ? 'striker' : 'wing',
+      slot: slotIndex, ownerId: state.boss?.id ?? null, linked: false, cooldown: 650 + slotIndex * 260,
+    } : undefined,
     x,
     y,
     w: size,
@@ -291,7 +296,10 @@ export function createEnemy(
 }
 
 export function getEnemyAccentColor(enemy: EnemyEntity): { css: string; hex: number } {
-  if (enemy.isMinion) return { css: '#bb55ff', hex: 0xbb55ff };
+  if (enemy.escort) {
+    const hex = ESCORT_COLORS[enemy.escort.role];
+    return { hex, css: '#' + hex.toString(16).padStart(6, '0') };
+  }
   if (enemy.specialKind === 'bomber') return { css: '#ff5a1f', hex: 0xff5a1f };
   if (enemy.specialKind === 'medic') return { css: '#34d399', hex: 0x34d399 };
   if (enemy.specialKind === 'shielder') return { css: '#818cf8', hex: 0x818cf8 };
@@ -507,8 +515,8 @@ export function updateEnemySystem(
           visualStyle: 'orb',
         });
       }
-    } else if (e.isMinion) {
-      moveTowardPerimeterAnchor(state, e, 0.82, 0.015, 1.18, stepScale);
+    } else if (e.escort) {
+      updateEscort(state, e, scaledDtMs, inBounds);
     } else if (e.type === 'small') {
       moveTowardPerimeterAnchor(state, e, 0.88, 0.013, 1.12, stepScale);
       if (
@@ -784,6 +792,10 @@ export function updateEnemySystem(
       const softSep = bothInArena ? (sameRanged ? 150 : 95) : hardSep;
 
       if (d2 < softSep * softSep) {
+        // Committed escorts keep the lane the player saw. Other craft yield.
+        const lockedA = a.escort && (a.aiState === 'windup' || a.aiState === 'dash');
+        const lockedB = b.escort && (b.aiState === 'windup' || b.aiState === 'dash');
+        if (lockedA && lockedB) continue;
         const d = Math.sqrt(d2);
         const nx = d > 0.001 ? dx / d : Math.cos(i * 2.1 + j);
         const ny = d > 0.001 ? dy / d : Math.sin(i * 2.1 + j);
@@ -795,7 +807,7 @@ export function updateEnemySystem(
             vx: a.vx,
             vy: a.vy,
             radius: a.radius * 1.45,
-            invMass: 1 / Math.max(8, a.radius),
+            invMass: lockedA ? 0 : 1 / Math.max(8, a.radius),
           };
           const bodyB = {
             x: b.x,
@@ -803,7 +815,7 @@ export function updateEnemySystem(
             vx: b.vx,
             vy: b.vy,
             radius: b.radius * 1.45,
-            invMass: 1 / Math.max(8, b.radius),
+            invMass: lockedB ? 0 : 1 / Math.max(8, b.radius),
           };
           resolveCircleContactImpulse(bodyA, bodyB, 0.45, 0.2);
           a.x = bodyA.x;
@@ -816,10 +828,14 @@ export function updateEnemySystem(
           b.vy = bodyB.vy;
         } else if (bothInArena) {
           const softPush = ((softSep - d) / softSep) * 0.72;
-          a.x -= nx * softPush;
-          a.y -= ny * softPush;
-          b.x += nx * softPush;
-          b.y += ny * softPush;
+          if (!lockedA) {
+            a.x -= nx * softPush;
+            a.y -= ny * softPush;
+          }
+          if (!lockedB) {
+            b.x += nx * softPush;
+            b.y += ny * softPush;
+          }
 
           // Nudge overlapping buddies into different lanes around the player
           const angDiff = Math.atan2(

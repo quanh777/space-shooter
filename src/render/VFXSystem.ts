@@ -2729,6 +2729,9 @@ export class VFXSystem {
         const slot = this.bossHazardPool[i];
         const hz = boss.hazardZones[i];
         if (hz) {
+          (slot.outerRing.material as THREE.MeshBasicMaterial).color.setHex(hz.hex);
+          (slot.fillDisc.material as THREE.MeshBasicMaterial).color.setHex(hz.hex);
+          (slot.strikePillar.material as THREE.MeshBasicMaterial).color.setHex(hz.hex);
           const hx = arenaToWorldX(hz.x);
           const hzZ = arenaToWorldZ(hz.y);
           const rWorld = hz.radius * WORLD_SCALE;
@@ -3056,7 +3059,7 @@ export class VFXSystem {
     const px = state.player.x;
     const py = state.player.y;
     for (const e of state.enemies) {
-      if (chevIdx >= MAX_EDGE_CHEVRONS) break;
+      if (state.warpTransition.active || chevIdx >= MAX_EDGE_CHEVRONS) break;
       if (!e.ingressActive) continue;
       const dist = Math.hypot(e.x - px, e.y - py);
       if (dist < 380) continue;

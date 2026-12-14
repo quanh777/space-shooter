@@ -85,6 +85,7 @@ export function localizeIcons(vi: boolean): void {
     ['#garageArmoryPanel .ow-panel-title', 'storage', 'Kho đồ', 'Inventory'],
     ['#openMetaForgeBtn [data-lang]', 'wrench', 'Xưởng nâng cấp', 'Meta forge'],
   ];
+  describe(document.getElementById('rotateHull')!, vi ? 'Xoay thân tàu' : 'Rotate hull');
   for (const [selector, icon, vn, en] of icons) {
     const el = document.querySelector<HTMLElement>(selector);
     if (!el) continue;

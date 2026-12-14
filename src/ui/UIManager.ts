@@ -255,6 +255,7 @@ export class UIManager {
   private bossPhaseLabel: HTMLElement;
   private bossHpFill: HTMLElement;
   private bossHpTrail: HTMLElement;
+  private castMeter: HTMLElement;
   private lastBossMutatorKey = '';
   private restBanner: HTMLElement;
   private restTitle: HTMLElement;
@@ -466,6 +467,10 @@ export class UIManager {
     this.heroActions = byId('heroActions');
     this.heroFocusRail = byId('heroFocusRail');
     this.playBtn = byId('playBtn');
+    byId('rotateHull').addEventListener('click', () => {
+      this.scene.rotatePreview();
+      this.sound.playUiClick(540);
+    });
     this.hudLayer = byId('hudLayer');
     this.hudTopLeft = this.hudLayer.querySelector('.hud-top-left') as HTMLElement;
     this.mobileControls = byId('mobileControls');
@@ -567,6 +572,7 @@ export class UIManager {
     this.bossPhaseLabel = byId('bossPhaseLabel');
     this.bossHpFill = byId('bossHpFill');
     this.bossHpTrail = byId('bossHpTrail');
+    this.castMeter = byId('castMeter');
     this.restBanner = byId('restBanner');
     this.restTitle = byId('restTitle');
     this.restSub = byId('restSub');
@@ -3757,8 +3763,9 @@ export class UIManager {
 
     if (state.warpTransition.active) {
       this.warpJumpBanner.classList.remove('hidden');
-      this.warpJumpKicker.textContent =
-        this.lang === 'vi' ? 'DU HÀNH ÁNH SÁNG // HYPERSPACE JUMP' : 'HYPERSPACE JUMP // ENGAGED';
+      const travel = state.warpTransition.elapsedMs / Math.max(1,state.warpTransition.durationMs);
+      this.warpJumpKicker.style.setProperty('--progress', String(travel));
+      this.warpJumpKicker.textContent = '';
       this.warpJumpTitle.textContent =
         this.lang === 'vi' ? state.warpTransition.titleVi : state.warpTransition.titleEn;
       this.warpJumpZone.textContent =
@@ -3879,6 +3886,19 @@ export class UIManager {
     if (state.boss && !state.boss.deadFinalized) {
       const b = state.boss;
       this.bossBarContainer.classList.remove('hidden');
+      this.castMeter.classList.toggle('hidden', !b.cast && b.state !== 'RESTING');
+      if (b.cast || b.state === 'RESTING') {
+        const skill = b.cast?.skill ?? 'rest';
+        const icon = skill === 'rest' ? 'target' : skill === 'minionSwarm' ? 'twin' :
+          /charge|dash/i.test(skill) ? 'dash' : /laser|ray|sniper/i.test(skill) ? 'bolt' :
+          /pylon/i.test(skill) ? 'shield' : /shot|burst|barrage|fang|gun/i.test(skill) ? 'spread' : 'nova';
+        if (this.castMeter.dataset.skill !== skill) {
+          this.castMeter.dataset.skill = skill;
+          this.castMeter.firstElementChild!.replaceChildren(createUiIcon(icon));
+        }
+        this.castMeter.style.setProperty('--progress', String(b.cast ?
+          1 - b.cast.remainingMs / b.cast.durationMs : b.restTimerMs / Math.max(1,b.restDurationMs)));
+      }
       this.bossNameLabel.textContent = b.displayName;
       this.bossNameLabel.style.color = b.color;
 
@@ -3892,7 +3912,12 @@ export class UIManager {
           pill.className = 'boss-mutator-pill';
           pill.style.borderColor = def.accent;
           pill.style.color = def.accent;
-          pill.textContent = this.lang === 'vi' ? def.shortVi : def.shortEn;
+          const symbol: Record<typeof mutId,UiIconId> = {
+            AEGIS_PYLONS:'shield',ORBITAL_ARTILLERY:'target',MIRAGE_PROTOCOL:'twin',
+            GRAVITY_WELL:'nova',CHRONO_STALKER:'time',SOLAR_OVERCLOCK:'heat',
+          };
+          iconOnly(pill,symbol[mutId],this.lang === 'vi' ? def.descVi : def.descEn);
+          pill.tabIndex = 0;
           this.bossMutatorsRow.appendChild(pill);
         }
       }
@@ -3909,12 +3934,7 @@ export class UIManager {
       } else if (shielded) {
         this.bossPhaseLabel.textContent = `${this.t.bossShieldedTag} (${b.pylons.length})`;
       } else {
-        const formLabel =
-          formStage === 3
-            ? this.t.bossForm3
-            : formStage === 2
-              ? this.t.bossForm2
-              : this.t.bossForm1;
+        const formLabel = ['I','II','III'][formStage-1];
         if (b.archetype === 5) {
           const armorTag =
             b.armorPlates > 0
@@ -5372,7 +5392,8 @@ export class UIManager {
 
       const zonePill = document.createElement('span');
       zonePill.className = 'door-zone-pill';
-      zonePill.textContent = this.lang === 'vi' ? door.zoneTagVi : door.zoneTagEn;
+      zonePill.textContent = door.arenaRadius + ' m';
+      describe(zonePill, this.lang === 'vi' ? door.zoneTagVi : door.zoneTagEn);
 
       topRow.append(hotkey, zonePill);
       bannerWrap.appendChild(topRow);
@@ -5382,15 +5403,29 @@ export class UIManager {
 
       const riskTag = document.createElement('span');
       riskTag.className = 'door-risk-tag';
-      riskTag.textContent = this.lang === 'vi' ? door.riskTagVi : door.riskTagEn;
+      const vi = this.lang === 'vi';
+      const routes: Record<typeof door.kind,[UiIconId,string,string]> = {
+        mutation:['spark',vi?'Đột biến':'Mutation','+38 XP'],
+        armory:['storage',vi?'Kho trang bị':'Armory','+26 XP'],
+        supply:['wrench',vi?'Sửa chữa':'Repair','+25% HP'],
+        reactor:['nova',vi?'Lò phản ứng':'Reactor','+38 XP'],
+        elite:['warn',vi?'Tinh nhuệ':'Elite','+42 XP'],
+        boss:[idx===0?'shield':'time',idx===0?(vi?'Bảo trì':'Repair'):(vi?'Ép xung':'Overclock'),
+          vi?door.rewardVi:door.rewardEn],
+      };
+      const [symbol, label, summary] = routes[door.kind];
+      riskTag.appendChild(createUiIcon(symbol));
+      describe(card,(vi ? door.titleVi : door.titleEn) + ' · ' + (vi ? door.rewardVi : door.rewardEn));
 
       const title = document.createElement('div');
       title.className = 'door-title';
-      title.textContent = this.lang === 'vi' ? door.titleVi : door.titleEn;
+      title.textContent = label;
 
       const reward = document.createElement('p');
       reward.className = 'door-reward';
-      reward.textContent = this.lang === 'vi' ? door.rewardVi : door.rewardEn;
+      reward.textContent = summary;
+      if (door.kind === 'supply') reward.append('  ·  ', createUiIcon('coin'), ' +75');
+      if (door.kind === 'elite') reward.append('  ·  ', createUiIcon('coin'), ' +95');
 
       body.append(riskTag, title, reward);
       card.append(bannerWrap, body);
@@ -5462,6 +5497,7 @@ export class UIManager {
     this.hangarSpecCard.append(specName, specBars);
 
     const rack = document.getElementById('starterRack')!;
+    const loadout = document.getElementById('loadoutName')!;
     rack.setAttribute('aria-label', this.lang === 'vi' ? 'Vũ khí khởi đầu' : 'Starting weapon');
     rack.replaceChildren();
     for (const id of STARTER_WEAPONS) {
@@ -5472,10 +5508,12 @@ export class UIManager {
       button.style.setProperty('--glow', def.accent);
       button.setAttribute('aria-pressed', String(this.sim.starterWeapon === id));
       const title = this.lang === 'vi' ? def.nameVi : def.nameEn;
+      if (this.sim.starterWeapon === id) loadout.textContent = title;
       describe(button, id === 'pulse_blaster' ? title : title + ' · ' + (this.lang === 'vi' ? def.descVi : def.descEn));
       button.append(this.createItemImg(def.iconUrl, 'starter-icon'));
       button.addEventListener('click', () => {
         this.sim.selectStarterWeapon(id);
+        loadout.textContent = title;
         for (const choice of rack.querySelectorAll<HTMLElement>('[data-starter]')) {
           choice.setAttribute('aria-pressed', String(choice.dataset.starter === this.sim.starterWeapon));
         }

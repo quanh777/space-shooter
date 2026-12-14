@@ -54,11 +54,10 @@
 
     <header class="hangar-top-bar" style="--stagger: 0">
       <div class="hangar-brand">
-        <div class="hero-kicker">
-          <span class="kicker-code">PELAGIC // 01</span>
-          <span class="kicker-sep"></span>
-          <span class="kicker-meta">VG-09</span>
-        </div>
+        <svg class="fleet-insignia" viewBox="0 0 84 58" aria-hidden="true" fill="currentColor">
+          <path d="M1 6h24l17 32L59 6h24L69 18H64L42 56 20 18h-5Z"/>
+          <path fill="#f4edde" d="M30 0h24L42 24ZM10 22h9l10 18Zm64 0h-9L55 40Z"/>
+        </svg>
         <h1 class="hero-title hangar-title">NEBULA <span>VANGUARD</span></h1>
         <p class="hero-subtitle hangar-sub" data-lang="subtitle">HẠM ĐỘI VỰC SÂU</p>
       </div>
@@ -105,12 +104,22 @@
     </header>
 
     <div class="hangar-mid-stage" style="--stagger: 1">
-      <aside id="hangarSpecCard" class="hangar-spec-card"></aside>
-      <div id="starterRack" role="group"></div>
+      <div class="fleet-selector">
+        <aside id="hangarSpecCard" class="hangar-spec-card"></aside>
+        <div id="hullSelectorGrid" class="hull-selector-grid"></div>
+      </div>
+      <button id="rotateHull" type="button">
+        <svg viewBox="0 0 40 28" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true">
+          <path d="M18 22C-5 21-3 8 20 8S44 21 25 22m5-5-6 5 6 4M20 1v14"/>
+        </svg>
+      </button>
     </div>
 
     <div class="hangar-bottom-dock" style="--stagger: 2">
-      <div id="hullSelectorGrid" class="hull-selector-grid"></div>
+      <div class="loadout-strip">
+        <div id="starterRack" role="group"></div>
+        <output id="loadoutName"></output>
+      </div>
       <div id="heroActions" class="hero-actions hangar-launch-wrap">
         <div id="heroFocusRail" class="hero-focus-rail" aria-hidden="true"></div>
         <button id="playBtn" class="btn btn-amber btn-xl hero-choice active" type="button">
@@ -231,6 +240,7 @@
           <div class="boss-marker" style="left: 60%"></div>
           <div class="boss-marker" style="left: 30%"></div>
         </div>
+        <div id="castMeter" class="hidden"><span></span><i></i></div>
       </div>
 
       <div id="stormWarningBanner" class="storm-warning-banner hidden"></div>

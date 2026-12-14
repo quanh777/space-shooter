@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ESCORT_COLORS } from '../game/systems/Escorts';
 import { WORLD_SCALE } from '../config/constants';
 import {
   SHIP_SLOT_MAP,
@@ -542,7 +543,15 @@ export function createEnemyVisual(enemy: EnemyEntity): EnemyVisualRefs {
     for (const child of fallbackChildren) {
       child.visible = false;
     }
-    if (enemy.isMinion) asset.scene.scale.setScalar(0.72);
+    if (enemy.escort) {
+      const role = enemy.escort.role;
+      asset.scene.scale.set(role === 'striker' ? .94 : .72, .74, role === 'wing' ? .94 : .68);
+      for (const mat of asset.standardMaterials) {
+        if (!mat.name.includes('Glow')) continue;
+        mat.emissive.setHex(ESCORT_COLORS[role]);
+        mat.userData.baseEmissiveHex = mat.emissive.getHex();
+      }
+    }
     if (isGold) {
       for (const mat of asset.standardMaterials) {
         const isPreservePart =
@@ -931,7 +940,8 @@ export function createBossVisual(
     }
     if (tintOverrideHex !== undefined) {
       for (const mat of asset.standardMaterials) {
-        if (/(?:Glow|Energy|Cyan|Halo|Plasma|Blade|Accent|Trim|Rim)/i.test(mat.name) || mat.emissive.getHex() !== 0) {
+        if (mat.name.includes('ShipHull_Primary')) mat.color.setHex(0x905153);
+        if (/(?:Glow|Energy|Cyan|Halo|Plasma|Blade|Trim|Rim)/i.test(mat.name) || mat.emissive.getHex() !== 0) {
           mat.color.setHex(tintOverrideHex);
           mat.emissive.setHex(tintOverrideHex);
           mat.userData.baseEmissiveHex = tintOverrideHex;

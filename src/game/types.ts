@@ -302,6 +302,13 @@ export interface EnemyEntity {
   id: number;
   type: Exclude<EnemyType, 'boss'>;
   isMinion: boolean;
+  escort?: {
+    role: 'guard' | 'striker' | 'wing';
+    ownerId: number | null;
+    slot: number;
+    cooldown: number;
+    linked: boolean;
+  };
   x: number;
   y: number;
   w: number;
@@ -397,6 +404,7 @@ export interface BossClone {
 }
 
 export interface BossHazardZone {
+  aftershock?: boolean;
   id: number;
   x: number;
   y: number;
@@ -466,6 +474,7 @@ export interface BossEntity {
 
   mutations: BossMutationId[];
   attackDeck: string[];
+  cast: { skill: string; remainingMs: number; durationMs: number; angle: number } | null;
   lastAttack: string;
   staggerTimerMs: number;
   laserBeamCount: number;
@@ -486,6 +495,7 @@ export interface BossEntity {
   maxConsecutiveAttacks: number;
   attackCooldownMs: number;
   restTimerMs: number;
+  restDurationMs: number;
   attackPool: string[];
 
   rotation: number;
