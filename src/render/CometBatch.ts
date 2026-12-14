@@ -23,15 +23,15 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
 
   constructor(capacity: number) {
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(-0.4, 0, 0);
-    const params = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    const params = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     geo.setAttribute('aComet', params.setUsage(THREE.DynamicDrawUsage));
     super(geo, new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uTime: { value: 0 } },
       vertexShader: /* glsl */ `
-        in vec3 aComet;
-        flat out vec3 vComet;
+        in vec4 aComet;
+        flat out vec4 vComet;
         out vec2 vUv;
         void main() {
           vUv = uv;
@@ -42,7 +42,7 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
       fragmentShader: /* glsl */ `
         ${GLSL3_COMMON_AND_HASH}
         uniform float uTime;
-        flat in vec3 vComet;
+        flat in vec4 vComet;
         in vec2 vUv;
         out vec4 fragColor;
 
@@ -58,10 +58,14 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
           float fade = 1. - smoothstep(vComet.z - .18, vComet.z, s);
           if (fade <= .001) discard;
           int kind = int(vComet.x);
-          float time = uTime * 5.7 + vComet.y;
-          float u = s * 13. - time;
+          // Advect the wake from the fixed head. Separate speeds let the
+          // luminous core overtake the outer filaments instead of scrolling in lockstep.
+          float travel = uTime * vComet.w;
+          float time = travel * 11. + vComet.y;
+          float u = s * 11. - time;
+          float slip = s * 17. - time * .77 + vComet.y * .38;
           float widen = smoothstep(.016, .29, s);
-          float w = widen * (1. - .65 * s);
+          float w = widen * (1. - .48 * s);
           float tail = 1. - smoothstep(.17, 1., s);
           float axial = exp(-abs(y) * 6. - abs(x) * 5.);
           vec3 light = vec3(0.);
@@ -75,7 +79,7 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
           } else if (kind == 0) {
             glow = vec3(.19, 1., .018);
             for (int i = 0; i < 2; i++) {
-              float a = s * 18. - time + float(i) * PI;
+              float a = s * 16. - time + float(i) * PI + .32 * sin(slip);
               float h = y - .71 * w * sin(a);
               float width = (.086 + .057 * cos(a)) * (1. - s * .78);
               light += mix(glow * .32, vec3(.82, 1.45, .025), .5 + .5 * cos(a)) *
@@ -84,12 +88,15 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
             light += glow * ink(y, .024, aa);
           } else if (kind == 1) {
             glow = vec3(.012, 1., .54);
-            float flow = y - .52 * w * sin(u + .76 * sin(u * 1.22));
-            float width = (.19 + .135 * sin(u + .55)) * (1. - s * .74);
-            light = glow * (.78 * ink(flow, width, aa) + .4 * ink(flow + .21 * w, width * .73, aa));
-            light += vec3(.39, 1., .78) * ink(flow - width * .68, .034 * tail, aa);
-            light += glow * (.62 * ink(flow - .32 * w, .064 * tail, aa)
-              + .75 * ink(y + .42 * w * sin(u - .8), .056 * tail, aa));
+            float flow = y - w * (.49 * sin(u + .53 * sin(slip)) + .14 * sin(slip));
+            float crest = .5 + .5 * cos(slip - .6);
+            float width = (.075 + .205 * crest) * (1. - s * .74);
+            float spray = y + w * (.51 * sin(slip * .69) - .13 * cos(u));
+            float strand = y - w * (.57 * sin(u * .79 - 1.) + .18 * cos(slip));
+            light = glow * (.91 * ink(flow, width, aa) + .32 * ink(flow + .19 * w, width * .82, aa));
+            light += vec3(.49, 1.23, .84) * ink(flow - width * .64, (.024 + .034 * crest) * tail, aa);
+            light += glow * (.82 * ink(spray, .067 * tail, aa)
+              + (.33 + .78 * crest) * ink(strand, .057 * tail, aa));
           } else if (kind == 2) {
             glow = vec3(.028, .21, 1.);
             for (int i = 0; i < 3; i++) {
@@ -101,11 +108,11 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
             }
           } else if (kind == 3) {
             glow = vec3(1., .18, .004);
-            float fire = y + w * (.21 * zig(u * .34) - .09 * zig(u * .91));
-            float width = (.2 + .084 * zig(u * .55)) * tail;
+            float fire = y + w * (.26 * zig(u * .23) - .12 * zig(slip * .32));
+            float width = (.2 + .084 * zig(slip * .29)) * tail;
             light = glow * ink(fire, width, aa) + vec3(1.5, .76, .015) * ink(fire - width * .58, width * .43, aa);
-            float fork = abs(fire) - w * (.52 + .26 * zig(u * .41));
-            light += vec3(1., .43, .01) * ink(fork, (.032 + .051 * zig(u * .49)) * tail, aa);
+            float fork = abs(fire) - w * (.52 + .26 * zig(u * .24));
+            light += vec3(1., .43, .01) * ink(fork, (.046 + .04 * zig(slip * .27)) * tail, aa);
           } else if (kind == 4) {
             glow = vec3(.55, .015, 1.);
             float h = y - .39 * w * sin(u * 1.32);
@@ -134,9 +141,13 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
             float row = floor((y + 1.) * 16.);
             vec2 grain = hash22(vec2(row, vComet.y));
             float track = abs(fract((y + 1.) * 16.) - .5);
-            float motes = fract(s * 1.2 - time * .13 + grain.x);
-            light += glow * (1. - smoothstep(.07, .36, track)) * smoothstep(.87, .995, motes)
+            float motes = fract(s * 1.2 - travel * (.83 + .71 * grain.y) + grain.x);
+            float spark = smoothstep(.68, .92, motes) * (1. - smoothstep(.92, 1., motes));
+            light += (glow + .19) * (1. - smoothstep(.07, .44, track)) * spark
               * smoothstep(.26, .81, grain.y) * tail;
+            float surge = .5 + .5 * cos(14. * s - time * 1.31);
+            light *= .74 + .74 * surge;
+            fade *= 1. - smoothstep(.60, .98, s + .09 * sin(time * .63 + y * 4.));
           }
           vec3 col = light * behind * (1. - .66 * s);
           col += glow * (.16 * axial + .12 * exp(-4. * abs(y)) * tail * behind);
@@ -158,9 +169,9 @@ export class CometBatch extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.S
     this.frustumCulled = false;
   }
 
-  put(index: number, matrix: THREE.Matrix4, style: number, id: number, reveal: number): void {
+  put(index: number, matrix: THREE.Matrix4, style: number, id: number, reveal: number, wakeRate = 3.6): void {
     this.setMatrixAt(index, matrix);
-    this.params.setXYZ(index, style, (id % 109) * 2.39996, Math.min(1, reveal + .18));
+    this.params.setXYZW(index, style, (id % 109) * 2.39996, Math.min(1, reveal + .18), wakeRate);
   }
 
   finish(count: number, time: number): void {

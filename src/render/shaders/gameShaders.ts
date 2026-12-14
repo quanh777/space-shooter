@@ -456,7 +456,7 @@ export function createThrusterPlumeMaterial(): THREE.ShaderMaterial {
     glslVersion: THREE.GLSL3,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide, forceSinglePass: true,
-    uniforms: { uTime: { value: 0 }, uDash: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uDash: { value: 0 }, uBank: { value: 0 } },
     vertexShader: /* glsl */ `
       out vec2 vUv;
       flat out float vPhase;
@@ -475,6 +475,7 @@ export function createThrusterPlumeMaterial(): THREE.ShaderMaterial {
       ${GLSL3_NOISE}
       uniform float uTime;
       uniform float uDash;
+      uniform float uBank;
       in vec2 vUv;
       flat in float vPhase;
       out vec4 fragColor;
@@ -482,7 +483,7 @@ export function createThrusterPlumeMaterial(): THREE.ShaderMaterial {
         float x = .954 - vUv.x;
         float t = max(x, 0.);
         float speed = uTime * 12. + vPhase;
-        float y = vUv.y * 2. - 1. + t * .065 * sin(13. * t - speed);
+        float y = vUv.y * 2. - 1. + t * .065 * sin(13. * t - speed) + uBank * t * t;
         float width = .35 * (1. - t) * (1. + .08 * sin(t * 32. - speed * 2.));
         float n = gradientNoise(vec2(t * 4. - speed, y * 9.));
         float fibre = gradientNoise(vec2(t * 2. - speed, y * 24. + vPhase));

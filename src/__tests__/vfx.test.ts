@@ -14,29 +14,35 @@ const shot: BulletEntity = {
 };
 
 describe('Combat effects', () => {
-  it('accumulates short movement steps from both engine sockets and clears the wake at rest', () => {
+  it('leaves exhaust to the nozzle shaders when the ship turns or dashes', () => {
     const state = createInitialGameState();
     const fx = new VFXSystem();
     state.phase = 'PLAYING';
     state.player.moving = true;
-    const engines = { thrusterLeft: new THREE.Object3D(), thrusterRight: new THREE.Object3D() };
-    for (let i = 0; i <= 30; i++) {
-      engines.thrusterLeft.position.set(i * .08, .4, -.36);
-      engines.thrusterRight.position.set(i * .08, .4, .36);
-      fx.update(state, i / 144, 1 / 144, engines);
+    for (let i = 0; i < 30; i++) {
+      state.player.x += 3;
+      state.player.facingAngle += .07;
+      state.player.dashActive = i >= 20;
+      fx.update(state, i / 60);
+      const extraWake = fx.group.children.some(mesh =>
+        mesh instanceof THREE.Mesh && mesh.visible && mesh.geometry.hasAttribute('color')
+      );
+      expect(extraWake).toBe(false);
     }
-    const ribbons = fx.group.children.filter((mesh): mesh is THREE.Mesh =>
-      mesh instanceof THREE.Mesh && mesh.visible && mesh.geometry.hasAttribute('color')
-    );
-    expect(ribbons).toHaveLength(2);
-    for (const ribbon of ribbons) {
-      ribbon.geometry.computeBoundingBox();
-      expect(ribbon.geometry.boundingBox!.min.x).toBeLessThan(.25);
-      expect(ribbon.geometry.boundingBox!.max.x).toBeCloseTo(2.4);
-    }
-    state.player.moving = false;
-    fx.update(state, .25, 1 / 144, engines);
-    expect(ribbons.every(mesh => !mesh.visible)).toBe(true);
+  });
+
+  it('varies wake speed with projectile speed while keeping the flow bounded', () => {
+    const state = createInitialGameState();
+    const fx = new VFXSystem();
+    state.phase = 'PLAYING';
+    state.bullets = [1, 8, 40].map((speed, id) => ({ ...shot, id, speed }));
+    fx.update(state, .2);
+    const batch = fx.group.children.find((child): child is CometBatch => child instanceof CometBatch)!;
+    const params = batch.geometry.getAttribute('aComet');
+    expect(params.getW(0)).toBeCloseTo(2.8);
+    expect(params.getW(1)).toBeCloseTo(8 * .1 * 36 / 7.8);
+    expect(params.getW(2)).toBeCloseTo(4.2);
+    expect(batch.material.uniforms.uTime.value).toBe(.2);
   });
 
   it('distinguishes incoming shots, hull pulses, upgrades and reflected shots', () => {

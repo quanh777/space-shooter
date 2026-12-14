@@ -1243,7 +1243,7 @@ export class SceneManager {
     this.corridor.sync(state.warpTransition);
     this.signals.sync(state);
     this.vfx.group.visible = state.phase !== 'SHOP';
-    this.vfx.update(state, this.elapsedSec, frameDt, this.playerVisual);
+    this.vfx.update(state, this.elapsedSec, frameDt);
     this.updateDynamicCamera(state, frameDt);
     this.backdrop.update(state, this.elapsedSec, frameDt, this.camera);
 
@@ -1530,6 +1530,7 @@ export class SceneManager {
       this.playerVisual.thrusterRight.scale.set(0.55 * flicker, 0.86, 0.86);
       this.playerVisual.thrusterMat.uniforms.uTime.value = this.elapsedSec;
       this.playerVisual.thrusterMat.uniforms.uDash.value = 0.0;
+      this.playerVisual.thrusterMat.uniforms.uBank.value = 0;
       this.playerVisual.coreMat.emissive.setHex(menuHex);
       this.playerVisual.coreMat.emissiveIntensity = 1.5 + Math.sin(this.elapsedSec * 4.5) * 0.35;
       this.playerLight.position.set(0, 4.6, 2.4);
@@ -1578,6 +1579,7 @@ export class SceneManager {
       this.playerVisual.thrusterRight.scale.set(0.45 * flicker * engineLenBoost, 0.82 * engineWidthBoost, 0.82 * engineWidthBoost);
       this.playerVisual.thrusterMat.uniforms.uTime.value = this.elapsedSec;
       this.playerVisual.thrusterMat.uniforms.uDash.value = 0.0;
+      this.playerVisual.thrusterMat.uniforms.uBank.value = 0;
 
       // Hologram reticle tracks whichever hardpoint the pilot is poking at in the Hangar
       this.hangarSelectMarker.visible = true;
@@ -1653,6 +1655,7 @@ export class SceneManager {
     this.playerVisual.thrusterRight.scale.set(thrustLen, thrustW, thrustW);
     this.playerVisual.thrusterMat.uniforms.uTime.value = this.elapsedSec;
     this.playerVisual.thrusterMat.uniforms.uDash.value = p.dashActive ? 1.0 : 0.0;
+    this.playerVisual.thrusterMat.uniforms.uBank.value = p.bankAngle * (1 - warpBell);
 
     const skillReady =
       state.simTimeMs - p.skill.lastUseMs >= p.skill.cooldownMs && p.energy >= p.skill.cost;

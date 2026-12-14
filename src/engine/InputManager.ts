@@ -49,7 +49,7 @@ export class InputManager {
   private touchDash = false;
   private touchBomb = false;
 
-  public aimMode: AimMode = 'mouse';
+  public aimMode: AimMode = 'auto';
   public autoFire = false;
   public isMobile = false;
 
@@ -63,7 +63,6 @@ export class InputManager {
     this.isMobile =
       /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
       window.matchMedia('(pointer: coarse)').matches;
-    if (this.isMobile) this.aimMode = 'auto';
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);

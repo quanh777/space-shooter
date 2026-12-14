@@ -430,16 +430,13 @@ export class VFXSystem {
   private chargeOrbInst: THREE.InstancedMesh;
   private coinInst: THREE.InstancedMesh;
 
-  // Live 3D engine trails, missile ribbons, muzzle starbursts & active shader uniforms
+  // Missile ribbons, muzzle starbursts & active shader uniforms
   private plasmaMaterials: THREE.ShaderMaterial[] = [];
   private deathRayMat: THREE.ShaderMaterial;
-  private engineTrailL = new DynamicRibbonTrail(22);
-  private engineTrailR = new DynamicRibbonTrail(22);
   private missileTrailPool: DynamicRibbonTrail[] = [];
   private missileTrailMap = new Map<number, DynamicRibbonTrail>();
   private readonly muzzlePool: { mesh: THREE.Mesh; life: number; scale: number }[] = [];
   private muzzleCursor = 0;
-  private readonly socket = new THREE.Vector3();
   private readonly afterimageMint = new THREE.Color(0xa4ffb2);
   private readonly afterimageGreen = new THREE.Color(0x4cff35);
 
@@ -638,8 +635,7 @@ export class VFXSystem {
       shell.renderOrder = 3;
     }
 
-    // Dynamic engine trails, missile ribbons, and muzzle starburst flashes
-    this.group.add(this.engineTrailL.mesh, this.engineTrailR.mesh);
+    // The ship's nozzles render their own exhaust. Only missiles need path history.
     for (let i = 0; i < MAX_MISSILE_TRAILS; i++) {
       const tr = new DynamicRibbonTrail(18);
       this.group.add(tr.mesh);
@@ -2064,9 +2060,7 @@ export class VFXSystem {
     }
   }
 
-  update(state: GameState, elapsedSec: number, frameDt = 1 / 60,
-    engines?: { thrusterLeft: THREE.Object3D; thrusterRight: THREE.Object3D }
-  ): void {
+  update(state: GameState, elapsedSec: number, frameDt = 1 / 60): void {
     this.vfxFrameCounter++;
     const dt = Math.min(0.05, Math.max(0.001, frameDt));
     const now = state.simTimeMs;
@@ -2080,21 +2074,6 @@ export class VFXSystem {
     }
     this.deathRayMat.uniforms.uTime.value = elapsedSec;
     this.updateBossTransformVfx(state, elapsedSec, dt);
-
-    // The engine sockets include the model's roll, scale and dash stretch.
-    if (state.phase === 'PLAYING' && engines && (state.player.moving || state.player.dashActive)) {
-      const dash = state.player.dashActive;
-      const width = dash ? .57 : .34;
-      const strength = dash ? .95 : .52;
-      const v = this.socket;
-      engines.thrusterLeft.getWorldPosition(v);
-      this.engineTrailL.update(v.x, v.y, v.z, width, 0x6dff29, strength);
-      engines.thrusterRight.getWorldPosition(v);
-      this.engineTrailR.update(v.x, v.y, v.z, width, 0x6dff29, strength);
-    } else if (state.phase !== 'PAUSED') {
-      this.engineTrailL.reset();
-      this.engineTrailR.reset();
-    }
 
     for (const flash of this.muzzlePool) {
       if (state.phase !== 'PLAYING') flash.life = 0;
@@ -2173,7 +2152,11 @@ export class VFXSystem {
         this.dummy.rotation.set(0, angleY, 0);
         this.dummy.scale.set(length, 1, b.isCritVisual ? 3.55 : b.visualStyle === 'orb' ? 2.1 : 2.85);
         this.dummy.updateMatrix();
-        this.comets.put(cometCount++, this.dummy.matrix, cometStyle(b, state.player.hullId), b.id, b.age * b.speed * WORLD_SCALE / length);
+        const travelPerTick = b.speed * WORLD_SCALE / length;
+        // Cap the visible flow to avoid strobing on lower refresh rate displays.
+        const wakeRate = THREE.MathUtils.clamp(travelPerTick * 36, 2.8, 4.2);
+        this.comets.put(cometCount++, this.dummy.matrix, cometStyle(b, state.player.hullId),
+          b.id, b.age * travelPerTick, wakeRate);
         pCountB++;
       } else {
         const style = b.visualStyle ?? 'orb';
