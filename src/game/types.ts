@@ -5,6 +5,7 @@ import type { MutationArchetype, MutationId } from '../config/mutations';
 import type { ShopItemId } from '../config/shopItems';
 import type {
   AugmentId,
+  FieldWeaponId,
   SectorHazardId,
   ShipSlotId,
   WeaponId,
@@ -245,6 +246,19 @@ export interface PlayerState {
     damage: number;
     cost: number;
   };
+}
+
+export interface WeaponField extends Vec2 {
+  kind: FieldWeaponId;
+  angle: number;
+  radius: number;
+  damage: number;
+  jumps: number;
+  manualAim: boolean;
+  ageMs: number;
+  durationMs: number;
+  hitIds: Set<number>;
+  path: Vec2[];
 }
 
 export interface BulletEntity {
@@ -968,6 +982,7 @@ export interface GameState {
   shockwaves: ShockwaveEntity[];
   afterimages: AfterimageEntity[];
   floatingTexts: FloatingText[];
+  weaponFields: WeaponField[];
   playerBeams: PlayerBeamEffect[];
   lightningArcs: LightningArcEffect[];
 

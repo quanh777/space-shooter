@@ -926,6 +926,7 @@ export function enterSectorRoom(
   state.pacingTransition = createIdleTransitionBeat();
   state.popupReason = null;
   state.bullets = [];
+  state.weaponFields = [];
   state.scheduledBullets = [];
   state.bombs = [];
   state.singularities = [];

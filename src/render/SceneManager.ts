@@ -453,7 +453,7 @@ export class SceneManager {
   private backdrop: BackdropSystem;
   private vfx: VFXSystem;
   private playerVisual: PlayerVisualRefs;
-  private hangarGridGroup: THREE.Group;
+  private hangarDock: THREE.Group;
   private hangarSelectMarker: THREE.Mesh;
   private stormRingGroup: THREE.Group;
   private stormFloorMesh: THREE.Mesh;
@@ -595,9 +595,6 @@ export class SceneManager {
   private lastPlayerPose = {
     x: 0,
     y: 0,
-    facingAngle: 0,
-    dashDirX: 1,
-    dashDirY: 0,
   };
 
   constructor(private readonly container: HTMLElement, bus?: EventBus) {
@@ -639,11 +636,11 @@ export class SceneManager {
     this.hemiLight = new THREE.HemisphereLight(0xaad4ff, 0x0c1020, 1.15);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xf6f9ff, 1.65);
+    this.keyLight = new THREE.DirectionalLight(0xffefd8, 1.85);
     this.keyLight.position.set(18, 52, 24);
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xff8c2a, 0.68);
+    this.rimLight = new THREE.DirectionalLight(0x65ffe8, 1.18);
     this.rimLight.position.set(-34, 22, -26);
     this.scene.add(this.rimLight);
 
@@ -691,9 +688,9 @@ export class SceneManager {
     this.playerVisual = createPlayerVisual();
     this.scene.add(this.playerVisual.root);
 
-    this.hangarGridGroup = this.createHangarDockGroup();
-    this.hangarGridGroup.visible = false;
-    this.scene.add(this.hangarGridGroup);
+    this.hangarDock = this.createHangarDockGroup();
+    this.hangarDock.visible = false;
+    this.scene.add(this.hangarDock);
 
     this.hangarSelectMarker = new THREE.Mesh(
       new THREE.TorusGeometry(0.56, 0.045, 8, 28),
@@ -718,19 +715,13 @@ export class SceneManager {
     this.initTacticalPools();
 
     if (bus) {
-      bus.on('PLAYER_SHOOT', ({ piercing }) => {
-        const { x, y, facingAngle } = this.lastPlayerPose;
-        const dirX = Math.cos(facingAngle);
-        const dirY = Math.sin(facingAngle);
-        this.addCameraKick(-dirX, -dirY, piercing ? 0.28 : 0.09);
-        this.addTrauma(piercing ? 0.14 : 0.045);
-        this.vfx.spawnMuzzleBurst(
-          x + dirX * 22,
-          y + dirY * 22,
-          facingAngle,
-          piercing ? 0xffe066 : 0x48f0ff,
-          piercing
-        );
+      bus.on('MUZZLE_FLASH', ({ x, y, angle, hex, piercing }) => {
+        this.vfx.spawnMuzzleBurst(x, y, angle, hex, piercing);
+      });
+      bus.on('PLAYER_SHOOT', ({ angle, piercing, multishot }) => {
+        const kick = piercing ? 0.27 : Math.min(0.19, 0.085 + multishot * 0.018);
+        this.addCameraKick(-Math.cos(angle), -Math.sin(angle), kick);
+        this.addTrauma(piercing ? 0.12 : 0.04);
       });
       bus.on('ENEMY_HIT', ({ x, y, isCrit, nx, ny }) => {
         this.vfx.spawnHitSparks(x, y, isCrit ? 0xffee44 : 0x48e8ff, isCrit, nx, ny);
@@ -767,7 +758,7 @@ export class SceneManager {
         }
       });
       bus.on('BOMB_EXPLODED', ({ x, y }) => {
-        this.vfx.spawnExplosion(x, y, 'heavy', 0x2be4ff);
+        this.vfx.spawnExplosion(x, y, 'heavy', 0x2be4ff, 'arc');
         this.spawnExplosionLight(x, y, 0x2be4ff, 22.0);
         this.triggerShockwaveRipple(x, y, 1.05);
         this.backdrop.triggerFloorPulse(x, y);
@@ -828,10 +819,10 @@ export class SceneManager {
           this.damageFlash = 1.0;
         }
       });
-      bus.on('PLAYER_DASH', ({ x, y }) => {
+      bus.on('PLAYER_DASH', ({ x, y, dx, dy }) => {
         this.chromaImpulse = Math.max(this.chromaImpulse, 0.32);
         this.addTrauma(0.16);
-        this.addCameraKick(-this.lastPlayerPose.dashDirX, -this.lastPlayerPose.dashDirY, 0.48);
+        this.addCameraKick(-dx, -dy, 0.48);
         this.vfx.spawnPickupPop(x, y, 0x38f8ff, false);
       });
       bus.on('SKILL_RAILBEAM', ({ x, y }) => {
@@ -843,7 +834,7 @@ export class SceneManager {
         this.addTrauma(0.45);
       });
       bus.on('SKILL_EMP', ({ x, y }) => {
-        this.vfx.spawnExplosion(x, y, 'heavy', 0x44f0ff);
+        this.vfx.spawnExplosion(x, y, 'heavy', 0x44f0ff, 'arc');
         this.spawnExplosionLight(x, y, 0x44f0ff, 26.0);
         this.triggerShockwaveRipple(x, y, 1.15);
         this.backdrop.triggerFloorPulse(x, y);
@@ -852,8 +843,8 @@ export class SceneManager {
         this.addTrauma(0.48);
       });
       bus.on('PLAYER_GRAZE', ({ x, y }) => {
-        this.vfx.spawnHitSparks(x, y, 0x55ffff, true);
-        this.chromaImpulse = Math.max(this.chromaImpulse, 0.25);
+        this.vfx.spawnGraze(x, y, this.lastPlayerPose.x, this.lastPlayerPose.y);
+        this.chromaImpulse = Math.max(this.chromaImpulse, 0.12);
       });
       bus.on('COMBO_RANK_UP', ({ rank }) => {
         this.chromaImpulse = Math.max(
@@ -875,14 +866,14 @@ export class SceneManager {
         this.addTrauma(0.5);
       });
       bus.on('ASTEROID_SHATTERED', ({ x, y }) => {
-        this.vfx.spawnExplosion(x, y, 'medium', 0x67e8f9);
+        this.vfx.spawnExplosion(x, y, 'medium', 0x67e8f9, 'crystal');
         this.spawnExplosionLight(x, y, 0x67e8f9, 12.0);
         this.addTrauma(0.2);
       });
       bus.on('PLAYER_PARRY', ({ x, y }) => {
-        this.vfx.spawnExplosion(x, y, 'medium', 0x38f8ff);
+        this.vfx.spawnExplosion(x, y, 'small', 0x38f8ff, 'arc');
         this.vfx.spawnHitSparks(x, y, 0x38e8ff, true);
-        this.spawnExplosionLight(x, y, 0x38e8ff, 20.0);
+        this.spawnExplosionLight(x, y, 0x38e8ff, 12.0);
         this.triggerShockwaveRipple(x, y, 0.72);
         this.chromaImpulse = Math.max(this.chromaImpulse, 0.55);
         this.hitPulse = 1.0;
@@ -906,8 +897,8 @@ export class SceneManager {
         this.addTrauma(0.45);
       });
       bus.on('ELEMENTAL_COMBO', ({ kind, x, y }) => {
-        const hex = kind === 'shatter' ? 0xff7b29 : kind === 'arc_chain' ? 0x38e8ff : 0xd946ef;
-        this.vfx.spawnExplosion(x, y, 'medium', hex);
+        const hex = kind === 'shatter' ? 0x67e8f9 : kind === 'arc_chain' ? 0x38e8ff : 0xd946ef;
+        this.vfx.spawnExplosion(x, y, 'medium', hex, kind === 'shatter' ? 'crystal' : kind === 'arc_chain' ? 'arc' : 'void');
         this.spawnExplosionLight(x, y, hex, 18.0);
         this.triggerShockwaveRipple(x, y, 0.65);
         this.hitPulse = Math.max(this.hitPulse, 0.52);
@@ -957,7 +948,8 @@ export class SceneManager {
   }
 
   private addTrauma(amount: number): void {
-    this.camTrauma = Math.min(1.0, this.camTrauma + amount);
+    // A swarm shares one impact envelope, leaving headroom for boss attacks.
+    this.camTrauma = Math.min(1, Math.hypot(this.camTrauma, amount));
   }
 
   private addCameraKick(arenaDirX: number, arenaDirY: number, strength: number): void {
@@ -1194,7 +1186,7 @@ export class SceneManager {
     if (this.pendingRankUpPulse) {
       this.pendingRankUpPulse = false;
       this.backdrop.triggerFloorPulse(state.player.x, state.player.y);
-      this.vfx.spawnHitSparks(state.player.x, state.player.y, 0xffee55, true);
+      this.vfx.spawnPickupPop(state.player.x, state.player.y, this.tempOverdriveColor.set(state.combo.color).getHex(), true);
     }
 
     let targetOverdrive = 0;
@@ -1229,10 +1221,9 @@ export class SceneManager {
       this.fog.color.setHex(atmo.fogHex);
       this.fog.density = atmo.fogDensity;
       this.hemiLight.color.setHex(atmo.hemiSkyHex);
-      this.rimLight.color.setHex(atmo.rimLightHex);
+      this.rimLight.color.setHex(atmo.rimLightHex).lerp(new THREE.Color(0x65ffe8), 0.55);
     }
 
-    this.backdrop.update(state, this.elapsedSec, frameDt);
     this.syncPlayer(state, frameDt);
     this.syncEnemies(state, frameDt);
     this.syncBoss(state, frameDt);
@@ -1248,8 +1239,10 @@ export class SceneManager {
         )
       : 0;
     this.updateWarpTunnel(state, warpBell, frameDt);
-    this.vfx.update(state, this.elapsedSec, frameDt);
+    this.vfx.group.visible = state.phase !== 'SHOP';
+    this.vfx.update(state, this.elapsedSec, frameDt, this.playerVisual);
     this.updateDynamicCamera(state, frameDt);
+    this.backdrop.update(state, this.elapsedSec, frameDt, this.camera);
 
     const hpRatio = state.player.health / Math.max(1, state.player.maxHealth);
     const lowHpPulse =
@@ -1275,44 +1268,32 @@ export class SceneManager {
   }
 
   private createHangarDockGroup(): THREE.Group {
-    const g = new THREE.Group();
-    g.position.set(0, -0.45, 0);
-
-    const grid = new THREE.GridHelper(12, 12, 0x38e8ff, 0x102848);
-    const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const m of mats) {
-      m.transparent = true;
-      m.opacity = 0.28;
+    const dock = new THREE.Group();
+    // Closed ripples and drifting plankton share the dock's slow rotation.
+    const threads: number[] = [];
+    const pearls: number[] = [];
+    const steps = 180;
+    for (let band = 0; band < 12; band++) {
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const wave = Math.sin(3 * a + band * 0.34);
+        const r = 2.75 + band * 0.21 + 0.32 * wave + 0.13 * Math.cos(5 * a - band * 0.22);
+        const x = r * Math.cos(a);
+        const z = r * Math.sin(a);
+        const y = 0.14 * Math.sin(2 * a + band * 0.46);
+        if (i > 0) threads.push(x, y, z);
+        if (i < steps) threads.push(x, y, z);
+        if ((i * 7 + band * 11) % 23 === 0) pearls.push(x, y + 0.15 + wave * 0.15, z);
+      }
     }
-    g.add(grid);
-
-    const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(4.65, 4.92, 48),
-      new THREE.MeshBasicMaterial({
-        color: 0x22d3ee,
-        transparent: true,
-        opacity: 0.42,
-        side: THREE.DoubleSide,
-      })
-    );
-    outerRing.rotation.x = -Math.PI / 2;
-    outerRing.position.y = 0.02;
-    g.add(outerRing);
-
-    const innerRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.85, 2.98, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0xff8c2a,
-        transparent: true,
-        opacity: 0.36,
-        side: THREE.DoubleSide,
-      })
-    );
-    innerRing.rotation.x = -Math.PI / 2;
-    innerRing.position.y = 0.04;
-    g.add(innerRing);
-
-    return g;
+    const geometry = (positions: number[]) => new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const blend = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+    dock.add(new THREE.LineSegments(geometry(threads),
+      new THREE.LineBasicMaterial({ ...blend, color: 0x4fffd9, opacity: 0.18 })));
+    dock.add(new THREE.Points(geometry(pearls),
+      new THREE.PointsMaterial({ ...blend, color: 0xb5fff3, size: 0.034, opacity: 0.85 })));
+    return dock;
   }
 
   private createStormRingGroup(): {
@@ -1323,7 +1304,7 @@ export class SceneManager {
   } {
     const g = new THREE.Group();
     const floor = new THREE.Mesh(
-      new THREE.RingGeometry(0.985, 1.015, 96),
+      new THREE.RingGeometry(0.995, 1.005, 192),
       new THREE.MeshBasicMaterial({
         color: 0x38e8ff,
         transparent: true,
@@ -1337,7 +1318,7 @@ export class SceneManager {
 
     this.stormWallMat = createStormWallMaterial();
     const wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(1, 1, 7.0, 96, 1, true),
+      new THREE.CylinderGeometry(1, 1, 7.0, 192, 1, true),
       this.stormWallMat
     );
     wall.position.y = 3.2;
@@ -1409,6 +1390,7 @@ export class SceneManager {
     const lv = state.shop.levels;
 
     const chassisKey = [
+      p.hullId,
       slots.nose ? 1 : 0,
       slots.wing_l1 ? 1 : 0,
       slots.wing_r1 ? 1 : 0,
@@ -1463,7 +1445,7 @@ export class SceneManager {
         (slotDef.id === 'wing_l1' && hasOuterL) || (slotDef.id === 'wing_r1' && hasOuterR);
 
       let visual = existing;
-      if (!visual || visual.instanceId !== mounted.instanceId) {
+      if (!visual || visual.instanceId !== mounted.instanceId || visual.weaponId !== mounted.weaponId) {
         if (existing) {
           existing.group.userData.disposed = true;
           this.playerVisual.weaponMountGroup.remove(existing.group);
@@ -1538,9 +1520,8 @@ export class SceneManager {
     const p = state.player;
     this.lastPlayerPose.x = p.x;
     this.lastPlayerPose.y = p.y;
-    this.lastPlayerPose.facingAngle = p.facingAngle;
-    this.lastPlayerPose.dashDirX = p.dashDirX;
-    this.lastPlayerPose.dashDirY = p.dashDirY;
+    this.playerVisual.shipTilt.rotation.z = 0;
+    this.playerVisual.shipTilt.position.x = state.phase === 'PLAYING' || state.phase === 'PAUSED' ? -0.14 * p.shotRecoil ** 2 : 0;
     if (state.phase === 'MENU') {
       const selectedHull = metaProgression.getProfile().selectedHull;
       p.hullId = selectedHull;
@@ -1549,16 +1530,16 @@ export class SceneManager {
       this.syncPlayerWeaponModules(state, frameDt);
 
       const menuHex = HULL_CATALOG[selectedHull]?.accentHex ?? 0x38e8ff;
-      this.hangarGridGroup.visible = true;
-      this.hangarGridGroup.position.set(0, -0.35, 0);
-      this.hangarGridGroup.rotation.y = this.elapsedSec * 0.22;
+      this.hangarDock.visible = true;
+      this.hangarDock.position.set(0, -0.35, 0);
+      this.hangarDock.rotation.y = this.elapsedSec * 0.22;
       this.hangarSelectMarker.visible = false;
       this.playerVisual.shieldMesh.visible = false;
 
       this.playerVisual.root.position.set(0, 0.72 + Math.sin(this.elapsedSec * 1.9) * 0.14, 0);
-      this.playerVisual.root.rotation.y = Math.PI * 0.28 + this.elapsedSec * 0.36;
+      this.playerVisual.root.rotation.y = 0.48 + this.elapsedSec * 0.20;
       this.playerVisual.shipTilt.rotation.x = Math.sin(this.elapsedSec * 1.1) * 0.08;
-      this.playerVisual.shipTilt.scale.setScalar(1.18);
+      this.playerVisual.shipTilt.scale.setScalar(Math.min(1.18, this.camera.aspect * 1.48));
 
       if (this.playerVisual.animator) {
         this.playerVisual.animator.play('Idle', 1.0);
@@ -1593,14 +1574,14 @@ export class SceneManager {
         ? (HULL_CATALOG[p.hullId]?.accentHex ?? FACTION_LIVERY_PALETTES[dominantFaction].glowHex)
         : FACTION_LIVERY_PALETTES[dominantFaction].glowHex;
     const engineTier = this.playerVisual.activeEngineTier ?? 0;
-    const engineWidthBoost = engineTier === 0 ? 0.68 : 1 + engineTier * 0.16;
-    const engineLenBoost = engineTier === 0 ? 0.64 : 1 + engineTier * 0.12;
+    const engineWidthBoost = engineTier === 0 ? 0.95 : 1 + engineTier * 0.12;
+    const engineLenBoost = engineTier === 0 ? 0.94 : 1 + engineTier * 0.12;
     const hullPop = 1 + this.playerVisual.hullAssemblyPop * 0.06;
 
     if (state.phase === 'SHOP') {
-      this.hangarGridGroup.visible = true;
-      this.hangarGridGroup.position.set(wx, 0, wz);
-      this.hangarGridGroup.rotation.y = this.elapsedSec * 0.16;
+      this.hangarDock.visible = true;
+      this.hangarDock.position.set(wx, 0, wz);
+      this.hangarDock.rotation.y = this.elapsedSec * 0.16;
 
       this.playerVisual.root.position.set(wx, 0.55 + Math.sin(this.elapsedSec * 2.2) * 0.10, wz);
       this.playerVisual.root.rotation.y = Math.PI * 0.5 + Math.sin(this.elapsedSec * 0.38) * 0.08;
@@ -1644,7 +1625,7 @@ export class SceneManager {
       return;
     }
 
-    this.hangarGridGroup.visible = false;
+    this.hangarDock.visible = false;
     this.hangarSelectMarker.visible = false;
 
     const warpBell = state.warpTransition.active
@@ -1659,7 +1640,7 @@ export class SceneManager {
     this.playerVisual.root.rotation.y = -p.facingAngle;
 
     this.playerVisual.shipTilt.rotation.x = p.bankAngle;
-    this.playerVisual.shipTilt.rotation.z = warpBell > 0.01 ? -0.18 * warpBell : 0;
+    this.playerVisual.shipTilt.rotation.z = -0.18 * warpBell + p.shotRecoil ** 2 * 0.058;
     this.playerVisual.shipTilt.scale.set(
       (p.dashActive ? 1.25 : 1.0) * hullPop,
       hullPop,
@@ -2601,6 +2582,7 @@ export class SceneManager {
       this.stormRingGroup.position.set(arenaToWorldX(ring.centerX), 0, arenaToWorldZ(ring.centerY));
       this.stormFloorMesh.scale.set(rWorld, rWorld, 1);
       this.stormWallMesh.scale.set(rWorld, 1, rWorld);
+      this.stormTargetLine.visible = ring.transitionActive || Math.abs(rWorld - tWorld) > .3;
       this.stormTargetLine.scale.set(tWorld, 1, tWorld);
       this.stormTargetLine.position.set(
         arenaToWorldX(ring.targetCenterX) - arenaToWorldX(ring.centerX),
@@ -2619,7 +2601,7 @@ export class SceneManager {
               ? 0xf59e0b
               : state.sectorMap.palette.gridHex;
       floorMat.color.setHex(hex);
-      floorMat.opacity = ring.transitionActive ? 0.88 : 0.72;
+      floorMat.opacity = ring.transitionActive || ring.outsideStorm ? .94 : .76;
 
       this.stormWallMat.uniforms.uTime.value = this.elapsedSec;
       (this.stormWallMat.uniforms.uColor.value as THREE.Color).setHex(hex);
@@ -3298,8 +3280,8 @@ export class SceneManager {
       this.camInitialized = false;
       this.camLeadSmooth.set(0, 0);
       this.camSpeedZoom = 0;
-      this.camPosSmooth.lerp(new THREE.Vector3(0, 5.5, 9.8), k);
-      this.camLookSmooth.lerp(new THREE.Vector3(0, 0.15, 1.45), k);
+      this.camPosSmooth.lerp(new THREE.Vector3(0, 6.45, 8.65), k);
+      this.camLookSmooth.lerp(new THREE.Vector3(0, 0.26, 1.32), k);
       this.camera.position.copy(this.camPosSmooth);
       this.camera.lookAt(this.camLookSmooth);
       this.lastCameraShake.x = this.lastCameraShake.y = this.lastCameraShake.z = 0;

@@ -1,3 +1,4 @@
+import type { FieldWeaponId } from '../config/weapons';
 import type { ComboRank } from '../config/constants';
 import type { EventBus } from '../engine/EventBus';
 import type { BossArchetype } from '../game/types';
@@ -85,6 +86,11 @@ export class SoundEngine {
   private lastCoinTime = 0;
   private lastShootTime = 0;
   private lastHitTime = 0;
+  private lastCritTime = -1;
+  private lastGrazeTime = -1;
+  private lastBlastTime = -1;
+  private lastHeavyBlastTime = -1;
+  private nextComboNote = 0;
   private lastHoverTime = 0;
   private lastLowHpBeep = 0;
   private lastDroneShotTime = 0;
@@ -101,7 +107,10 @@ export class SoundEngine {
       this.muted = false;
     }
 
-    bus.on('PLAYER_SHOOT', ({ multishot, piercing }) => this.playShoot(multishot, piercing));
+    bus.on('PLAYER_SHOOT', ({ multishot, piercing, field }) => {
+      if (field) this.playField(field);
+      if (multishot > 0) this.playShoot(multishot, piercing);
+    });
     bus.on('PLAYER_DASH', () => this.playDash());
     bus.on('PLAYER_GRAZE', () => this.playGraze());
     bus.on('PLAYER_HIT', ({ shielded }) => (shielded ? this.playShieldBlock() : this.playPlayerHurt()));
@@ -282,7 +291,8 @@ export class SoundEngine {
     key: SfxKey,
     gainScale = 1.0,
     jitterSemitones = 0,
-    explicitRate?: number
+    explicitRate?: number,
+    delay = 0
   ): boolean {
     if (this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') {
       return true;
@@ -317,7 +327,7 @@ export class SoundEngine {
       source.connect(this.sfxGain);
     }
 
-    source.start(this.ctx.currentTime);
+    source.start(this.ctx.currentTime + delay);
     return true;
   }
 
@@ -529,6 +539,28 @@ export class SoundEngine {
     scheduleBeat();
   }
 
+  private playField(field: FieldWeaponId): void {
+    if (this.muted || !this.ctx || !this.sfxGain) return;
+    const [start, end, duration] = {
+      arc_weaver: [1380, 205, .12], sun_crescent: [590, 76, .25],
+      frost_nova: [620, 1480, .31], void_bloom: [66, 282, .41],
+    }[field];
+    const now = this.ctx.currentTime;
+    for (const harmonic of [1, 1.505]) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = field === 'arc_weaver' ? 'sawtooth' : field === 'frost_nova' ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(start * harmonic, now);
+      osc.frequency.exponentialRampToValueAtTime(end * harmonic, now + duration);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime((field === 'arc_weaver' ? .048 : .105) / harmonic, now + .009);
+      gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
+      osc.connect(gain).connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+  }
+
   private playShoot(multishot: number, piercing: boolean): void {
     if (this.muted || !this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
@@ -577,7 +609,8 @@ export class SoundEngine {
   private playHit(isCrit: boolean): void {
     if (this.muted || !this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
-    if (now - this.lastHitTime < 0.03) return;
+    if (isCrit ? now - this.lastCritTime < 0.045 : now - this.lastHitTime < 0.035) return;
+    if (isCrit) this.lastCritTime = now;
     this.lastHitTime = now;
 
     if (this.playSample(isCrit ? 'hit_crit' : 'hit_enemy', isCrit ? 1.18 : 0.96, isCrit ? 0.6 : 1.3)) {
@@ -600,8 +633,12 @@ export class SoundEngine {
   private playEnemyExplode(type: string): void {
     if (this.muted || !this.ctx || !this.sfxGain) return;
     const isLarge = type === 'elite' || type === 'large';
+    const time = this.ctx.currentTime;
+    if (time - (isLarge ? this.lastHeavyBlastTime : this.lastBlastTime) < 0.05) return;
+    if (isLarge) this.lastHeavyBlastTime = time;
+    this.lastBlastTime = time;
     if (this.playSample(isLarge ? 'enemy_explode_lg' : 'enemy_explode_sm', isLarge ? 1.12 : 0.96, 1.0)) {
-      this.playSample('kill_confirm', isLarge ? 0.52 : 0.42, 0, isLarge ? 0.84 : 1.0);
+      // COMBO_KILL supplies one pitched confirmation per kill.
       return;
     }
     const now = this.ctx.currentTime;
@@ -643,7 +680,10 @@ export class SoundEngine {
 
   private playGraze(): void {
     if (this.muted || !this.ctx || !this.sfxGain) return;
-    if (this.playSample('graze_spark', 0.82, 0.9)) return;
+    const gap = this.ctx.currentTime - this.lastGrazeTime;
+    if (gap < 0.065) return;
+    this.lastGrazeTime = this.ctx.currentTime;
+    if (this.playSample('graze_spark', 0.78, 0, gap < 0.36 ? 1.26 : 1)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -855,20 +895,22 @@ export class SoundEngine {
   }
 
   private playComboTick(kills: number, rank: ComboRank): void {
-    if (kills < 2 || this.muted || !this.ctx || !this.sfxGain) return;
-    const idx = Math.min(PENTATONIC_SEMITONES.length - 1, Math.max(0, kills - 2));
+    if (this.muted || !this.ctx || !this.sfxGain) return;
+    // Separate simultaneous kills into a short run of notes, bounded to four voices.
+    const time = this.ctx.currentTime;
+    if (kills === 1) this.nextComboNote = time;
+    const now = Math.max(time, this.nextComboNote);
+    if (now - time > 0.105) return;
+    this.nextComboNote = now + 0.032;
+    const step = Math.max(0, kills - 1);
+    const idx = step < PENTATONIC_SEMITONES.length ? step : 6 + ((step - 6) % 5);
     const highRank = rank === 'SSS' || rank === 'SS' || rank === 'S';
-    const rate = Math.pow(2, PENTATONIC_SEMITONES[idx] / 12);
-    if (this.playSample('kill_confirm', highRank ? 0.72 : 0.55, 0, rate)) return;
-
-    const now = this.ctx.currentTime;
-    const pentatonic = [
-      523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0,
-    ];
+    const rate = 2 ** (PENTATONIC_SEMITONES[idx] / 12);
+    if (this.playSample('kill_confirm', highRank ? 0.72 : 0.58, 0, rate, now - time)) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = highRank ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(pentatonic[idx], now);
+    osc.frequency.setValueAtTime(523.25 * rate, now);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(0.09, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);

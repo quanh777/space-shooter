@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RaySchool } from './RaySchool';
+import { OrbitalVista } from './OrbitalVista';
 import {
   TUTORIAL_HOLD_MS,
   arenaToWorldX,
@@ -9,9 +11,13 @@ import {
   createArenaDeckMaterial,
   createAtmosphericSmokeMaterial,
   createNebulaDriftMaterial,
-  createProceduralPlanetMaterial,
   createScrollingPointsMaterial,
 } from './shaders/gameShaders';
+
+const HORIZON = {
+  azure_rift: 0x8a54e3, crimson_forge: 0xffa73e, emerald_veil: 0x3475ed,
+  violet_abyss: 0xf354a6, amber_frontier: 0xe35337,
+} as const;
 
 const ATMO_PARTICLE_COUNT = 340;
 const ATMO_HALF_X = 110;
@@ -21,10 +27,9 @@ export class BackdropSystem {
   public readonly group = new THREE.Group();
 
   private quality: GraphicsQuality = 'high';
-  private nebulaMesh: THREE.Mesh;
-  private nebulaMeshMat: THREE.MeshBasicMaterial;
-  private driftPlane: THREE.Mesh;
-  private nebulaDriftMat: THREE.ShaderMaterial;
+  private readonly sky = createNebulaDriftMaterial();
+  private readonly vista = new OrbitalVista(this.sky.uniforms.uNoise.value);
+  private readonly rays = new RaySchool();
   private smokeNearMat: THREE.ShaderMaterial;
   private smokeNearPlane: THREE.Mesh;
   private atmoParticles: THREE.Points;
@@ -44,17 +49,12 @@ export class BackdropSystem {
   private starLayerFarMat: THREE.ShaderMaterial;
   private starFarOffsetX = 0;
   private starFarOffsetZ = 0;
-  private planetA: THREE.Group;
-  private planetAMat: THREE.ShaderMaterial;
-  private planetB: THREE.Mesh;
-  private planetBMat: THREE.ShaderMaterial;
-  private planetBaseA = { x: -54, z: -28 };
-  private planetBaseB = { x: 53, z: 24 };
-
-  // Sector props & pre-chipped asteroid meshes
+  // Scenery stays beneath the collision plane.
   private mapPropsGroup = new THREE.Group();
   private rockGeos: THREE.BufferGeometry[];
-  private propEntries: Array<{ mesh: THREE.Object3D; rotSpeed: number; baseY: number; phase: number }> = [];
+  private propEntries: Array<{
+    mesh: THREE.Object3D; materials: THREE.Material[]; rotSpeed: number; baseY: number; phase: number;
+  }> = [];
   private beaconPulses: Array<{ mat: THREE.MeshStandardMaterial; phase: number }> = [];
   private lastMapSeed = -1;
 
@@ -71,29 +71,10 @@ export class BackdropSystem {
   private warpSmokeTime = 0;
 
   constructor() {
-    // Deep nebula painting parked way down in the basement so fog never washes it out
-    const texLoader = new THREE.TextureLoader();
-    const nebulaTex = texLoader.load('./assets/nebula-backdrop.jpg');
-    nebulaTex.colorSpace = THREE.SRGBColorSpace;
-
-    const nebulaGeo = new THREE.PlaneGeometry(520, 380);
-    this.nebulaMeshMat = new THREE.MeshBasicMaterial({
-      map: nebulaTex,
-      color: 0xa0b8e8,
-      depthWrite: false,
-      fog: false,
-    });
-    this.nebulaMesh = new THREE.Mesh(nebulaGeo, this.nebulaMeshMat);
-    this.nebulaMesh.rotation.x = -Math.PI / 2;
-    this.nebulaMesh.position.set(0, -44, -4);
-    this.group.add(this.nebulaMesh);
-
-    // Slowly churning GLSL nebula veil above the backdrop
-    this.nebulaDriftMat = createNebulaDriftMaterial();
-    this.driftPlane = new THREE.Mesh(new THREE.PlaneGeometry(460, 340), this.nebulaDriftMat);
-    this.driftPlane.rotation.x = -Math.PI / 2;
-    this.driftPlane.position.set(0, -37, -4);
-    this.group.add(this.driftPlane);
+    const background = new THREE.Mesh(new THREE.PlaneGeometry(2,2), this.sky);
+    background.frustumCulled = false;
+    background.renderOrder = -100;
+    this.group.add(background, this.vista, this.rays);
 
     // Two parallax star layers wrapped on GPU around the player
     const farBuilt = this.createStarLayer(520, -30, -16, 0.34, 0.72);
@@ -109,7 +90,7 @@ export class BackdropSystem {
     this.smokeNearPlane = new THREE.Mesh(new THREE.PlaneGeometry(290, 290), this.smokeNearMat);
     this.smokeNearPlane.rotation.x = -Math.PI / 2;
     this.smokeNearPlane.position.set(0, -6.8, 0);
-    this.smokeNearPlane.renderOrder = 3;
+    this.smokeNearPlane.renderOrder = -3;
     this.group.add(this.smokeNearPlane);
 
     // Floating space dust / embers — wrapped on GPU in a box around the ship
@@ -138,64 +119,10 @@ export class BackdropSystem {
     this.atmoParticleMat.uniforms.uWaveAmp.value = 0.42;
     this.atmoParticles = new THREE.Points(atmoGeo, this.atmoParticleMat);
     this.atmoParticles.frustumCulled = false;
-    this.atmoParticles.renderOrder = 4;
+    this.atmoParticles.renderOrder = -1;
     this.group.add(this.atmoParticles);
 
-    // Two procedural gas giants scrolling slowly in the background
-    this.planetA = new THREE.Group();
-    this.planetAMat = createProceduralPlanetMaterial(0x09162e, 0x184366, 0x357a99, 0x4ad8ff);
-    const sphereA = new THREE.Mesh(new THREE.SphereGeometry(8.8, 40, 30), this.planetAMat);
-    this.planetA.add(sphereA);
-
-    // Multi-band feathered planetary ring
-    const ringCanvas = document.createElement('canvas');
-    ringCanvas.width = 256;
-    ringCanvas.height = 16;
-    const rctx = ringCanvas.getContext('2d')!;
-    const rGrad = rctx.createLinearGradient(0, 0, 256, 0);
-    rGrad.addColorStop(0.0, 'rgba(120, 210, 255, 0)');
-    rGrad.addColorStop(0.18, 'rgba(120, 210, 255, 0.24)');
-    rGrad.addColorStop(0.36, 'rgba(255, 190, 110, 0.08)');
-    rGrad.addColorStop(0.55, 'rgba(110, 200, 255, 0.28)');
-    rGrad.addColorStop(0.76, 'rgba(170, 230, 255, 0.14)');
-    rGrad.addColorStop(1.0, 'rgba(120, 210, 255, 0)');
-    rctx.fillStyle = rGrad;
-    rctx.fillRect(0, 0, 256, 16);
-    const ringTex = new THREE.CanvasTexture(ringCanvas);
-    ringTex.colorSpace = THREE.SRGBColorSpace;
-
-    const ringGeo = new THREE.RingGeometry(11.2, 17.8, 72);
-    const uv = ringGeo.attributes.uv;
-    const pos = ringGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const r = Math.hypot(pos.getX(i), pos.getY(i));
-      const u = Math.max(0, Math.min(1, (r - 11.2) / (17.8 - 11.2)));
-      uv.setXY(i, u, 0.5);
-    }
-    const ringMesh = new THREE.Mesh(
-      ringGeo,
-      new THREE.MeshBasicMaterial({
-        map: ringTex,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.65,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        fog: false,
-      })
-    );
-    ringMesh.rotation.x = Math.PI / 2.25;
-    ringMesh.rotation.y = 0.3;
-    this.planetA.add(ringMesh);
-    this.planetA.position.set(-54, -27, -28);
-    this.group.add(this.planetA);
-
-    this.planetBMat = createProceduralPlanetMaterial(0x1f0d1c, 0x522130, 0xb86634, 0xff9f44);
-    this.planetB = new THREE.Mesh(new THREE.SphereGeometry(5.6, 32, 24), this.planetBMat);
-    this.planetB.position.set(53, -24, 24);
-    this.group.add(this.planetB);
-
-    // Pre-built bumpy rock shapes + floor grid plane
+    // Reuse the same rock geometry across all sectors.
     this.rockGeos = [
       this.buildCraggyRockGeometry(0),
       this.buildCraggyRockGeometry(1),
@@ -310,7 +237,7 @@ export class BackdropSystem {
 
   setQuality(q: GraphicsQuality): void {
     this.quality = q;
-    this.driftPlane.visible = q === 'high';
+    this.sky.uniforms.uDetail.value = q === 'low' ? 0 : 1;
     if (q === 'high') {
       this.atmoParticles.geometry.setDrawRange(0, ATMO_PARTICLE_COUNT);
     } else if (q === 'medium') {
@@ -363,14 +290,15 @@ export class BackdropSystem {
     mat.uniforms.uHalfSpanXZ.value.set(120, 95);
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;
+    points.renderOrder = -8;
     return { points, mat };
   }
 
   private buildLandmarkVisual(p: SectorMapProp): THREE.Object3D {
     const baseMat = new THREE.MeshStandardMaterial({
-      color: p.hex,
+      color: new THREE.Color(p.hex).multiplyScalar(.12),
       emissive: p.hex,
-      emissiveIntensity: p.stratum === 'deep' ? 0.14 : 0.24,
+      emissiveIntensity: p.stratum === 'deep' ? .025 : .05,
       roughness: p.kind === 'asteroid' || p.kind === 'debris_cluster' ? 0.88 : 0.42,
       metalness: p.kind === 'asteroid' ? 0.16 : 0.72,
     });
@@ -383,9 +311,9 @@ export class BackdropSystem {
 
     const g = new THREE.Group();
     const accentMat = new THREE.MeshStandardMaterial({
-      color: p.accentHex,
+      color: new THREE.Color(p.accentHex).multiplyScalar(.22),
       emissive: p.accentHex,
-      emissiveIntensity: p.stratum === 'deep' ? 0.42 : 0.92,
+      emissiveIntensity: p.stratum === 'deep' ? .075 : .14,
       roughness: 0.28,
       metalness: 0.5,
     });
@@ -459,7 +387,7 @@ export class BackdropSystem {
     baseMat.dispose();
     accentMat.dispose();
     const shardMat = new THREE.MeshStandardMaterial({
-      color: p.hex,
+      color: new THREE.Color(p.hex).multiplyScalar(.12),
       emissive: p.hex,
       emissiveIntensity: 0.18,
       roughness: 0.78,
@@ -518,28 +446,20 @@ export class BackdropSystem {
 
     // Swap biome colors when warping into a new sector
     const pal = map.palette;
-    this.nebulaMeshMat.color.setHex(pal.nebulaHex).multiplyScalar(0.55);
-    this.nebulaMeshMat.opacity = 0.42;
+    const sky = this.sky.uniforms;
+    sky.uSeed.value = ((map.seed * 41) % 107) * .037;
+    sky.uCloud.value.setHex(pal.nebulaTintHex);
+    sky.uLight.value.setHex(pal.gridHex);
+    sky.uHorizon.value.setHex(HORIZON[map.biomeId]);
     this.arenaDeckMat.uniforms.uAccentColor.value.setHex(pal.gridHex);
-    this.planetAMat.uniforms.uColorDark.value.setHex(pal.planetA[0]);
-    this.planetAMat.uniforms.uColorMid.value.setHex(pal.planetA[1]);
-    this.planetAMat.uniforms.uColorBand.value.setHex(pal.planetA[2]);
-    this.planetAMat.uniforms.uAtmoColor.value.setHex(pal.planetA[3]);
-    this.planetBMat.uniforms.uColorDark.value.setHex(pal.planetB[0]);
-    this.planetBMat.uniforms.uColorMid.value.setHex(pal.planetB[1]);
-    this.planetBMat.uniforms.uColorBand.value.setHex(pal.planetB[2]);
-    this.planetBMat.uniforms.uAtmoColor.value.setHex(pal.planetB[3]);
-
-    this.planetBaseA = { x: map.planetAOffset.x, z: map.planetAOffset.z };
-    this.planetBaseB = { x: map.planetBOffset.x, z: map.planetBOffset.z };
-    this.planetA.scale.setScalar(map.planetAOffset.scale);
-    this.planetB.scale.setScalar(map.planetBOffset.scale);
+    this.vista.setSector(map);
+    this.rays.setTint(pal.gridHex);
 
     // Retint drifting smoke sheet & space dust for the new sector
     const atmo = map.atmosphere;
     (this.smokeNearMat.uniforms.uColorPrimary.value as THREE.Color).setHex(atmo.smokePrimaryHex);
     (this.smokeNearMat.uniforms.uColorSecondary.value as THREE.Color).setHex(atmo.smokeSecondaryHex);
-    this.smokeNearMat.uniforms.uOpacity.value = atmo.smokeOpacity * 0.58;
+    this.smokeNearMat.uniforms.uOpacity.value = atmo.smokeOpacity * 0.28;
     this.smokeNearMat.uniforms.uScale.value = atmo.smokeScale;
     (this.smokeNearMat.uniforms.uDrift.value as THREE.Vector2).set(atmo.smokeSpeedX, atmo.smokeSpeedZ);
 
@@ -565,25 +485,36 @@ export class BackdropSystem {
     // Swap in fresh landmark props
     this.clearMapPropsGroup();
     for (const p of map.props) {
+      if (p.stratum === 'near' || (p.scale < 1.2 && p.id % 2 === 0)) continue;
       const obj = this.buildLandmarkVisual(p);
       const wx = arenaToWorldX(p.x);
       const wz = arenaToWorldZ(p.y);
-      obj.position.set(wx, p.depthY, wz);
+      const depth = p.depthY - 7;
+      obj.position.set(wx, depth, wz);
       obj.scale.setScalar(p.scale);
       obj.rotation.set(p.seedPhase, p.seedPhase * 0.7, 0);
       this.mapPropsGroup.add(obj);
-      this.propEntries.push({ mesh: obj, rotSpeed: p.rotSpeed, baseY: p.depthY, phase: p.seedPhase });
+      const materials = new Set<THREE.Material>();
+      obj.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        node.renderOrder = -6;
+        node.material.transparent = true;
+        node.material.depthWrite = false;
+        materials.add(node.material);
+      });
+      this.propEntries.push({ mesh: obj, materials: [...materials], rotSpeed: p.rotSpeed, baseY: depth, phase: p.seedPhase });
     }
   }
 
-  update(state: GameState, elapsedSec: number, dtSec: number): void {
+  update(state: GameState, elapsedSec: number, dtSec: number, camera: THREE.PerspectiveCamera): void {
     this.syncSectorMap(state);
     const inMenu = state.phase === 'MENU';
     const isLow = this.quality === 'low';
-    this.mapPropsGroup.visible = false;
-    this.driftPlane.visible = this.quality === 'high';
-    this.smokeNearPlane.visible = !inMenu && !isLow;
-    this.atmoParticles.visible = !inMenu && !isLow;
+    const hangar = inMenu || state.phase === 'SHOP';
+    this.mapPropsGroup.visible = !hangar;
+    this.deckPlane.visible = !hangar;
+    this.smokeNearPlane.visible = !hangar && !isLow;
+    this.atmoParticles.visible = !hangar && !isLow;
 
     const playerWX = inMenu ? 0 : arenaToWorldX(state.player.x);
     const playerWZ = inMenu ? 0 : arenaToWorldZ(state.player.y);
@@ -603,12 +534,21 @@ export class BackdropSystem {
     this.warpSmokeTime += dtSec * (1 + warpBell * 10.5);
 
     for (const pe of this.propEntries) {
+      const dx = pe.mesh.position.x - playerWX;
+      const dz = pe.mesh.position.z - playerWZ;
+      const dist = Math.sqrt(dx*dx + dz*dz);
+      const limit = isLow ? 82 : 125;
+      const fade = THREE.MathUtils.smoothstep(dist, 11, 38) *
+        (1 - THREE.MathUtils.smoothstep(dist, limit - 21, limit)) * (1 - warpBell);
+      pe.mesh.visible = fade > .02;
+      if (!pe.mesh.visible || hangar) continue;
+      for (const m of pe.materials) m.opacity = fade * (pe.baseY < -24 ? .28 : .48);
       pe.mesh.rotation.y += pe.rotSpeed * dtSec;
       pe.mesh.position.y = pe.baseY + Math.sin(elapsedSec * 0.9 + pe.phase) * 0.25;
     }
 
     for (const bp of this.beaconPulses) {
-      bp.mat.emissiveIntensity = 0.45 + 0.75 * (0.5 + 0.5 * Math.sin(elapsedSec * 3.4 + bp.phase));
+      bp.mat.emissiveIntensity = 0.11 + 0.15 * (0.5 + 0.5 * Math.sin(elapsedSec * 3.4 + bp.phase));
     }
 
     // Wrap stars purely on GPU via uniform offsets (zero CPU per-particle buffer uploads)
@@ -648,17 +588,20 @@ export class BackdropSystem {
       this.smokeNearMat.uniforms.uTime.value = this.warpSmokeTime;
     }
 
-    // Wrap exoplanets smoothly around the infinite scrolling backdrop so warp travel actually passes planets
-    const wrapRel = (v: number, span: number) => ((((v + span) % (span * 2)) + span * 2) % (span * 2)) - span;
-    const pAx = wrapRel(this.planetBaseA.x - this.warpTravelX * 0.18, 95);
-    const pAz = wrapRel(this.planetBaseA.z - this.warpTravelZ * 0.18, 70);
-    const pBx = wrapRel(this.planetBaseB.x - this.warpTravelX * 0.14, 95);
-    const pBz = wrapRel(this.planetBaseB.z - this.warpTravelZ * 0.14, 70);
-
-    this.nebulaMesh.position.set(playerWX * 0.96, -52, -4 + playerWZ * 0.96);
-    this.driftPlane.position.set(playerWX * 0.92, -44, -4 + playerWZ * 0.92);
-    this.planetA.position.set(pAx + playerWX * 0.85, -42, pAz + playerWZ * 0.85);
-    this.planetB.position.set(pBx + playerWX * 0.80, -46, pBz + playerWZ * 0.80);
+    const sx = hangar ? 0 : playerWX + this.warpTravelX * .65;
+    const sz = hangar ? 0 : playerWZ + this.warpTravelZ * .65;
+    this.vista.update(camera, state.sectorMap, elapsedSec, sx, sz, hangar);
+    const sky = this.sky.uniforms;
+    sky.uOffset.value.set(sx * .0013, -sz * .0013);
+    sky.uTime.value = this.warpSmokeTime;
+    sky.uMenu.value = hangar ? 1 : 0;
+    sky.uWarp.value = warpBell;
+    const boss = state.boss && !state.boss.dying ? state.boss : null;
+    if (boss) sky.uBossTint.value.setHex(boss.hex);
+    const threat = boss ? 1 : 0;
+    this.rays.update(elapsedSec, playerWX, playerWZ, this.quality,
+      hangar ? 0 : (1 - warpBell) * (1 - .64 * sky.uThreat.value));
+    sky.uThreat.value += (threat - sky.uThreat.value) * (1 - Math.exp(-dtSec * 2.6));
 
     // Snap the deck in 10u grid steps shifted by warp distance so floor lines race under your wings
     const deckOffX = ((this.warpTravelX % 10) + 10) % 10;
@@ -669,18 +612,8 @@ export class BackdropSystem {
       Math.round(playerWZ / 10) * 10 - deckOffZ
     );
 
-    // Update procedural GPU planet & nebula shaders
-    this.planetAMat.uniforms.uTime.value = elapsedSec;
-    this.planetBMat.uniforms.uTime.value = elapsedSec * 1.15;
-    this.planetA.rotation.y += dtSec * 0.03;
-    this.planetB.rotation.y -= dtSec * 0.05;
-
-    this.nebulaDriftMat.uniforms.uTime.value = this.warpSmokeTime * 0.72;
-    if (state.boss && !state.boss.dying) {
-      this.nebulaDriftMat.uniforms.uBossTint.value.setHex(state.boss.hex);
-    } else {
-      this.nebulaDriftMat.uniforms.uBossTint.value.setHex(state.sectorMap.palette.nebulaTintHex);
-    }
+    this.starLayerFarMat.uniforms.uTime.value = elapsedSec;
+    this.starLayerNearMat.uniforms.uTime.value = elapsedSec;
 
     // Update analytically filtered star-chart shader
     this.floorPulseAge = Math.min(10, this.floorPulseAge + dtSec);

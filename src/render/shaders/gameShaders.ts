@@ -6,7 +6,7 @@ import {
   GLSL3_PATTERN,
 } from './shaderLib';
 
-// Star-chart floor grid shader with anti-aliased lines and an outgoing radar pulse from the ship.
+// Current lines bend around a slow swell, with a sonar pulse from the ship.
 export function createArenaDeckMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -49,8 +49,10 @@ export function createArenaDeckMaterial(): THREE.ShaderMaterial {
 
       void main() {
         // Box-filtered major and minor grid lines so perspective distance never moire-flickers
-        vec2 majorCoord = vWorldXZ * 0.1;
-        vec2 minorCoord = vWorldXZ * 0.5;
+        vec2 swell = vWorldXZ + 2.1 * sin(vWorldXZ.yx * 0.21 + uTime * vec2(0.19, -0.16));
+        swell += 0.58 * sin(swell.yx * 0.62 - uTime * 0.23);
+        vec2 majorCoord = swell * 0.1;
+        vec2 minorCoord = swell * 0.30;
         vec2 majorW = fwidth(majorCoord);
         vec2 minorW = fwidth(minorCoord);
 
@@ -77,8 +79,14 @@ export function createArenaDeckMaterial(): THREE.ShaderMaterial {
         vec3 col = baseCol * gridIntensity;
         col += vec3(0.95, 0.72, 0.32) * blastRing * (majorLines * 0.9 + 0.12);
 
+        // A dim pool of skylight with refracted shafts, even without the high-tier smoke pass.
+        vec2 depth = vWorldXZ - uPlayerWorldXZ;
+        float ray = depth.x * 0.74 + depth.y * 0.39 + 0.14 * swell.y;
+        float bands = sin(ray * 0.29 + uTime * 0.17) + 0.42 * sin(ray * 0.73 - uTime * 0.12);
+        float light = smoothstep(-0.9, 1.42, bands) * (1.0 - smoothstep(-52.0, 24.0, depth.y));
+        vec3 water = mix(vec3(0.002, 0.006, 0.016), vec3(0.002, 0.033, 0.052), light);
         float alpha = saturate(gridIntensity + blastRing * 0.2);
-        fragColor = vec4(col, alpha);
+        fragColor = vec4(water + col * alpha, 1.0);
       }
     `,
   });
@@ -119,19 +127,17 @@ export function createStormWallMaterial(): THREE.ShaderMaterial {
 
       void main() {
         float h = vUv.y;
-        float baseRim = smoothstep(0.32, 0.0, h);
-        float topFade = smoothstep(1.0, 0.2, h);
-
-        // Vertical energy ribs + climbing hologram scanline
-        float cols = pow(0.5 + 0.5 * sin(vUv.x * TAU * 48.0 + uTime * 1.6), 6.0);
-        float scan = smoothstep(0.65, 1.0, sin((h * 8.0 - uTime * 2.4) * TAU));
-
-        // Pulse band sweeping up the barrier when a wave kicks off
-        float pulseBand = cubicPulse(1.0 - uPulse, 0.28, h) * uPulse;
-
-        float intensity = baseRim * 0.85 + topFade * (cols * 0.35 + scan * 0.22) + pulseBand * 1.45;
-        vec3 col = mix(uColor, vec3(1.0), saturate(pulseBand * 0.7 + baseRim * 0.25));
-        float alpha = saturate(intensity * uOpacity + pulseBand * 0.48);
+        float angle = vUv.x * TAU;
+        float wave = sin(17. * angle - 2.1 * uTime) * .055 + sin(31. * angle + uTime) * .029;
+        float curtain = .5 + .5 * cos(156. * angle + 12. * wave + h * 2.8);
+        float base = exp(-h * 5.8);
+        float edge = exp(-abs(h - .42 - wave) * 36.);
+        float stream = .5 + .5 * sin(7. * angle + uTime * 1.4);
+        float filaments = pow(curtain, 6.) * (.19 + .51 * stream);
+        float pulse = cubicPulse(1. - uPulse, .24, h) * uPulse;
+        float alpha = saturate((base + edge * .49 + filaments + pulse * 1.8) *
+          (1. - smoothstep(.19, 1., h)) * uOpacity);
+        vec3 col = mix(uColor, vec3(.82,.94,1.), .24 * edge + pulse * .56);
         fragColor = vec4(col, alpha);
       }
     `,
@@ -190,28 +196,23 @@ export function createProceduralPlanetMaterial(
         vec3 v = normalize(vViewDirW);
         vec3 l = normalize(uLightDir);
 
-        // Stretch UVs along latitude so clouds wrap into Jupiter-style storm bands
+        // Wrap storm bands around a tilted planet without a longitude seam.
         float lat = asin(clamp(vLocalPos.y, -1.0, 1.0));
-        float lon = atan(vLocalPos.z, vLocalPos.x);
-        vec2 p = vec2(lon * 1.35 + uTime * 0.035, lat * 4.4);
-
+        vec2 p = vec2(vLocalPos.x * 1.9 + vLocalPos.z * 1.22 + uTime * .012, lat * 5.1);
         vec2 q, r;
-        float w = warpedFbm(p, 0.65, 2, q, r);
-        float band = 0.5 + 0.5 * sin(lat * 11.0 + w * 2.8 + r.x * 1.4);
-
-        // Blend storm colors in Oklab so gradients never turn into muddy grey soup
-        vec3 baseA = mixOklab(uColorDark, uColorMid, smoothstep(0.18, 0.78, band));
-        vec3 albedo = mixOklab(baseA, uColorBand, smoothstep(0.55, 0.92, length(q) * 0.55 + band * 0.45));
-
-        // Soft wrap diffuse with just enough night-side fill to read the silhouette
-        float diff = max((dot(n, l) + 0.18) / 1.3924, 0.0);
-        float nightAmbient = 0.09;
-        vec3 lit = albedo * (diff * 1.15 + nightAmbient);
-
-        // Glowing sunlit atmosphere limb
-        float rim = rimLight(n, v, 3.0);
-        float sunLimb = smoothstep(-0.35, 0.75, dot(n, l));
-        lit += uAtmoColor * rim * (0.35 + 0.95 * sunLimb);
+        float w = warpedFbm(p, .67, 2, q, r);
+        float spin = lat * 18. + w * 2.2 + r.x * 1.65;
+        float band = .5 + .28 * sin(spin) + .12 * cos(spin * 2.21 + q.y * 4.)
+                     + .095 * sin(spin * 5. + w * 3.2);
+        vec3 albedo = mixOklab(uColorDark, uColorMid, smoothstep(.12, .74, band));
+        albedo = mixOklab(albedo, uColorBand, smoothstep(.47, 1., band + w * .36));
+        float nl = dot(n,l);
+        float day = smoothstep(-.06,.81,nl);
+        vec3 lit = albedo * (.052 + .97 * day) + vec3(.003,.005,.016);
+        float rim = saturate(1. - dot(n,v));
+        float limb = smoothstep(-.34,.86,nl);
+        lit += uAtmoColor * (pow(rim,3.) * (.11 + limb * 1.24) + .11 * day * rim);
+        lit += vec3(.59,.77,1.) * pow(rim,8.) * limb;
 
         fragColor = vec4(lit, 1.0);
       }
@@ -279,7 +280,10 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
         vec3 hotCore = vec3(0.85, 0.98, 1.0);
         vec3 col = mixOklab(iceCyan, hotCore, saturate(line * 0.65 + fresnel * 0.5));
 
-        float alpha = (fresnel * 0.85 + line * (0.45 + 0.35 * wave) + cellPulse) * uOpacity;
+        float limb = 1. - smoothstep(.06, .94, NoV);
+        float scan = exp(-abs(vLocalDir.y - sin(uTime * 2.4)) * 22.);
+        float alpha = (fresnel * .75 + (line * (.38 + .27 * wave) + cellPulse + scan * .31)
+          * (.08 + .92 * limb)) * uOpacity;
         fragColor = vec4(col * 1.35, saturate(alpha));
       }
     `,
@@ -371,53 +375,7 @@ export function createBossCoreMaterial(archetype: 0 | 1 | 2 | 3 | 4 | 5): THREE.
   });
 }
 
-// Subtle drifting cosmic mist layered above the background texture so deep space breathes.
-export function createNebulaDriftMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uBossTint: { value: new THREE.Color(0x1f6aa8) },
-    },
-    vertexShader: /* glsl */ `
-      out vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      ${GLSL3_COMMON_AND_HASH}
-      ${GLSL3_NOISE}
-      ${GLSL3_COLOR_AND_SHADING}
-
-      uniform float uTime;
-      uniform vec3 uBossTint;
-      in vec2 vUv;
-      out vec4 fragColor;
-
-      void main() {
-        vec2 centered = vUv - 0.5;
-        // Keep center canvas quiet so incoming bullets never camouflage in pretty dust
-        float edgeMask = smoothstep(0.16, 0.56, length(centered));
-        if (edgeMask < 0.005) discard;
-
-        vec2 p = centered * 4.2 + vec2(uTime * 0.018, -uTime * 0.012);
-        float n1 = 0.5 + 0.5 * fbm(p, 2);
-        float n2 = ridgedFbm(p * 1.35 + vec2(4.2, -2.7), 2);
-        float density = smoothstep(0.42, 0.88, n1 * 0.65 + n2 * 0.35) * edgeMask;
-
-        vec3 amberDust = vec3(0.85, 0.42, 0.14);
-        vec3 col = mixOklab(uBossTint, amberDust, smoothstep(0.55, 0.92, n2));
-        fragColor = vec4(col * density * 0.24, density * 0.28);
-      }
-    `,
-  });
-}
+export { createNebulaDriftMaterial } from './sectorSky';
 
 // Glowing plasma bullet shader with white-hot core and Oklab neon rim (supports InstancedMesh).
 export function createPlasmaProjectileMaterial(
@@ -492,64 +450,53 @@ export function createPlasmaProjectileMaterial(
   });
 }
 
-// Thruster jet flame shader with supersonic Mach diamonds that snap to cyan during Dash.
+// Axial billboard with a white nozzle, lime filaments and a mint dash flare.
 export function createThrusterPlumeMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uTime: { value: 0 },
-      uDash: { value: 0 },
-    },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide, forceSinglePass: true,
+    uniforms: { uTime: { value: 0 }, uDash: { value: 0 } },
     vertexShader: /* glsl */ `
-      out vec3 vLocalPos;
-      out vec3 vNormalV;
-      out vec3 vViewDirV;
-
+      out vec2 vUv;
+      flat out float vPhase;
       void main() {
-        vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vNormalV = normalize(normalMatrix * normal);
-        vViewDirV = normalize(-mvPos.xyz);
-        gl_Position = projectionMatrix * mvPos;
+        vUv = uv;
+        vPhase = modelMatrix[3].x * .21 + modelMatrix[3].z * .33;
+        vec3 axis = normalize(modelViewMatrix[0].xyz);
+        vec3 side = normalize(vec3(-axis.y, axis.x, .0001));
+        vec3 p = (modelViewMatrix * vec4(position.x, 0., 0., 1.)).xyz;
+        p += side * position.z * length(modelViewMatrix[2].xyz);
+        gl_Position = projectionMatrix * vec4(p, 1.);
       }
     `,
     fragmentShader: /* glsl */ `
-      precision highp float;
       ${GLSL3_COMMON_AND_HASH}
       ${GLSL3_NOISE}
-      ${GLSL3_COLOR_AND_SHADING}
-
       uniform float uTime;
       uniform float uDash;
-
-      in vec3 vLocalPos;
-      in vec3 vNormalV;
-      in vec3 vViewDirV;
+      in vec2 vUv;
+      flat in float vPhase;
       out vec4 fragColor;
-
       void main() {
-        // Cone spans x = 0.0 (nozzle) to x = -1.8 (tail)
-        float t = saturate(-vLocalPos.x / 1.8);
-        float turb = fbm(vec2(t * 7.5 - uTime * 22.0, atan(vLocalPos.z, vLocalPos.y) * 1.4), 3);
-
-        // Fast-marching shock diamonds near the thruster lip
-        float shock = 0.5 + 0.5 * cos(t * 28.0 - uTime * 42.0);
-        shock = pow(shock, 3.0) * (1.0 - t) * 0.65;
-
-        float edgeFade = pow(abs(dot(normalize(vNormalV), normalize(vViewDirV))), 0.65);
-        float axialFade = pow(1.0 - t, 1.45);
-        float intensity = saturate(axialFade * (0.75 + 0.35 * turb) + shock) * edgeFade;
-
-        vec3 ionAmber = vec3(1.0, 0.52, 0.08);
-        vec3 ionCyan = vec3(0.18, 0.92, 1.0);
-        vec3 outerCol = mixOklab(ionAmber, ionCyan, uDash * 0.85 + 0.15);
-        vec3 col = mixOklab(outerCol, vec3(0.95, 0.99, 1.0), pow(1.0 - t, 2.5) * 0.85 + shock * 0.6);
-
-        fragColor = vec4(col * (1.6 + uDash * 0.9), saturate(intensity * 1.25));
+        float x = .954 - vUv.x;
+        float t = max(x, 0.);
+        float speed = uTime * 12. + vPhase;
+        float y = vUv.y * 2. - 1. + t * .065 * sin(13. * t - speed);
+        float width = .35 * (1. - t) * (1. + .08 * sin(t * 32. - speed * 2.));
+        float n = gradientNoise(vec2(t * 4. - speed, y * 9.));
+        float fibre = gradientNoise(vec2(t * 2. - speed, y * 24. + vPhase));
+        float d = abs(y) / max(.03, width);
+        float veil = exp(-3.7 * abs(y)) * (1. - t) * (.48 + .3 * n);
+        float plume = 1. - smoothstep(.35, 1.32, d + n * .4);
+        float core = 1. - smoothstep(.12, .53, d + fibre * .64 + t * .33);
+        float threads = exp(-abs(d - .83 + .24 * n) * 11.) * (.66 + .64 * fibre);
+        float lip = exp(-t * 23. - d * d * 1.5);
+        vec3 green = mix(vec3(.135, 1., .018), vec3(.014, 1., .39), uDash);
+        vec3 col = green * (veil + plume * 1.26 + threads * 1.75);
+        col += vec3(1.72, 2.3, 1.15) * (core * (1. - t) + lip * 2.);
+        float fade = smoothstep(-.044, .008, x) * (1. - smoothstep(.37, .95, t));
+        fragColor = vec4(col * fade * (1. - smoothstep(.48, .96, abs(y))), 1.);
       }
     `,
   });
@@ -596,11 +543,14 @@ export function createDeathRayMaterial(): THREE.ShaderMaterial {
 
       void main() {
         float NoV = abs(dot(normalize(vNormalV), normalize(vViewDirV)));
-        float n = ridgedFbm(vec2(vUv.x * 6.0 + uTime * 3.0, vUv.y * 28.0 - uTime * 16.0), 3);
-        float streak = 0.55 + 0.45 * n;
-
-        vec3 col = mixOklab(uTint, vec3(1.0, 0.96, 0.84), pow(NoV, 1.4) * 0.72 + streak * 0.25);
-        float alpha = saturate(pow(NoV, 0.75) * (0.55 + 0.45 * streak));
+        float theta = vUv.x * TAU;
+        float pulse = vUv.y * 82. - uTime * 22.;
+        float filament = pow(.5 + .5 * cos(5. * theta - pulse * .42 + sin(pulse * .32)), 7.);
+        float n = gradientNoise(vec2(cos(theta) * 9., pulse * .21));
+        float streak = smoothstep(.04, .49, n + filament * .45);
+        float edge = 1. - smoothstep(.2, .68, NoV);
+        vec3 col = uTint * (.24 + streak * .72) + (vec3(.46) + uTint) * filament * .46;
+        float alpha = saturate(.87 - edge * .76 + .21 * n);
         fragColor = vec4(col * 1.85, alpha);
       }
     `,
@@ -618,6 +568,7 @@ export function createExplosionFireballMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uProgress: { value: 0 },
       uSeed: { value: 0 },
+      uPlasma: { value: false },
       uTint: { value: new THREE.Color(0xff5522) },
     },
     vertexShader: /* glsl */ `
@@ -627,6 +578,7 @@ export function createExplosionFireballMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uProgress;
       uniform float uSeed;
+      uniform bool uPlasma;
 
       out vec3 vLocalPos;
       out vec3 vNormalV;
@@ -656,6 +608,7 @@ export function createExplosionFireballMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uProgress;
       uniform float uSeed;
+      uniform bool uPlasma;
       uniform vec3 uTint;
 
       in vec3 vLocalPos;
@@ -669,28 +622,21 @@ export function createExplosionFireballMaterial(): THREE.ShaderMaterial {
         vec3 sampleP = vLocalPos * 2.5 + vec3(uSeed * 1.7, -uTime * 1.5, uSeed * 0.8);
         float turb = turbulence3(sampleP, 4);
         float NoV = abs(dot(normalize(vNormalV), normalize(vViewDirV)));
-        float edgeHot = pow(NoV, 0.85);
-
-        // Cool down from 10800K plasma to smoky ash over the fireball's brief life
-        float heat = saturate(turb * 1.25 + vDisp * 0.35 + (1.0 - t) * 0.65 - t * 0.88);
-        float kelvin = mix(1250.0, 10800.0, pow(heat, 1.35) * (1.0 - t * 0.58));
-        vec3 physCol = blackbody(kelvin);
-        vec3 styledCol = mixOklab(physCol, max(uTint, vec3(0.02)), 0.32 * (1.0 - heat * 0.6));
-
-        // White-hot core -> orange ember -> soot clouds
-        vec3 sootCol = vec3(0.06, 0.05, 0.06);
-        float fireMask = smoothstep(0.24, 0.64, heat);
-        vec3 finalCol = mix(sootCol, styledCol * (3.1 - t * 2.1), fireMask);
-
-        // Quick camera-flash pop in the first 18% of lifetime
-        float flash = (1.0 - smoothstep(0.0, 0.18, t));
-        finalCol += vec3(1.0, 0.96, 0.88) * flash * 2.6;
-
-        // Chew away the smoke edges with noise before discarding
-        float erodeMin = max(0.0, (t - 0.34) * 1.15);
-        float density = smoothstep(erodeMin, erodeMin + 0.24, turb * 0.92 + 0.14);
-        float alpha = saturate(density * edgeHot * (1.0 - smoothstep(0.84, 1.0, t)));
-        if (alpha < 0.015) discard;
+        // Combustion travels around billows, leaving an eroding shell of soot.
+        float billow = turb * 1.65 + vDisp * .84;
+        float heat = saturate(.89 + billow * .72 + NoV * .18 - t * 1.76);
+        vec3 coal = vec3(.019, .007, .014) + vec3(.064, .045, .061) * billow;
+        vec3 ember = mix(vec3(1.12, .024, .002), vec3(1.8, .42, .012), smoothstep(.30, .69, heat));
+        vec3 fire = mix(ember, blackbody(5500.) * 2.65, smoothstep(.68, 1., heat));
+        vec3 finalCol = mix(coal, fire, smoothstep(.19, .49, heat));
+        finalCol += uTint * (1. - smoothstep(.0, .31, t)) * 1.6;
+        finalCol += vec3(1.6, 1., .46) * exp(-abs(heat - .53) * 24.);
+        if (uPlasma) {
+          finalCol = uTint * (1.45 * heat + billow * 1.8) + vec3(pow(heat, 4.) * 1.8);
+        }
+        float density = smoothstep(-.12, .22, billow + NoV * .33 - t * .56);
+        float alpha = density * smoothstep(.01, .44, NoV) * (1. - smoothstep(.61, 1., t));
+        if (alpha < .012) discard;
 
         fragColor = vec4(finalCol, alpha);
       }
@@ -740,18 +686,14 @@ export function createShockwaveRingMaterial(): THREE.ShaderMaterial {
         float angle = atan(p.y, p.x);
         float n = ridgedFbm(vec2(angle * 2.5 + t * 1.4, r * 5.0 - uTime * 3.8), 3);
 
-        // Crisp outer shock front + noisy trailing echo
-        float outerFront = cubicPulse(0.86, 0.11, r);
-        float wake = smoothstep(0.32, 0.86, r) * (1.0 - smoothstep(0.86, 0.98, r)) * (0.35 + 0.65 * n);
-        float innerEcho = cubicPulse(0.56, 0.09, r) * 0.55;
-
-        float intensity = outerFront * 1.35 + wake * 0.8 + innerEcho;
-        vec3 hotCol = mixOklab(uColor, vec3(1.0, 0.98, 0.94), saturate(outerFront * 0.85));
-        float fade = pow(1.0 - t, 1.35);
-
-        float alpha = saturate(intensity * fade);
-        if (alpha < 0.01) discard;
-        fragColor = vec4(hotCol * (1.55 + outerFront * 0.85) * fade, alpha);
+        float front = .90 + (n - .5) * .036;
+        float outerFront = cubicPulse(front, .017 + fwidth(r), r);
+        float echo = cubicPulse(.69 + n * .04, .025, r) * .52;
+        float wake = exp(-abs(r - front + .064) * 14.) * saturate(.42 + n);
+        vec3 hotCol = uColor * (wake * .86 + echo) + (uColor + .34) * outerFront;
+        float fade = pow(1. - t, 1.22);
+        float alpha = 1.;
+        fragColor = vec4(hotCol * fade * (1. - smoothstep(.94, 1., r)), alpha);
       }
     `,
   });
@@ -806,10 +748,13 @@ export function createBlastDomeMaterial(): THREE.ShaderMaterial {
         vec4 hx = hexGrid(sphUv + vec2(0.0, -uTime * 0.8));
         float hexLine = 1.0 - smoothstep(0.03, 0.11, hexEdgeDistance(hx.xy));
 
-        float fade = pow(1.0 - t, 1.85);
-        vec3 col = mixOklab(uColor, vec3(1.0, 0.98, 0.94), fresnel * 0.65);
-        float alpha = saturate((fresnel * 0.95 + hexLine * 0.30 * (1.0 - t)) * fade);
-        if (alpha < 0.01) discard;
+        float fade = 1. - smoothstep(.08, 1., t);
+        float latitude = vLocalDir.y;
+        float band = exp(-abs(latitude - .23 - .27 * t) * 19.);
+        float limb = pow(1. - NoV, 2.5);
+        vec3 col = uColor * (.11 + .93 * limb + .47 * band + hexLine * .09);
+        col += vec3(1., .77, .43) * fresnel * .62;
+        float alpha = fade;
         fragColor = vec4(col * 1.45 * fade, alpha);
       }
     `,
@@ -967,7 +912,7 @@ export function createAtmosphericSmokeMaterial(): THREE.ShaderMaterial {
 
       void main() {
         vec2 radial = vUv * 2.0 - 1.0;
-        float edgeFade = smoothstep(0.96, 0.28, length(radial));
+        float edgeFade = 1. - smoothstep(.28, .96, length(radial));
         if (edgeFade < 0.005) discard;
 
         vec2 pA = vWorldXZ * uScale + uDrift * uTime;
@@ -1035,7 +980,7 @@ export function createScrollingPointsMaterial(
 
       void main() {
         float dist = length(gl_PointCoord - 0.5) * 2.0;
-        float alpha = uOpacity * smoothstep(1.0, 0.2, dist);
+        float alpha = uOpacity * (1. - smoothstep(.2, 1., dist));
         if (alpha < 0.01) discard;
         fragColor = vec4(vColor, alpha);
       }
@@ -1068,7 +1013,7 @@ export function createScrollingPointsMaterial(
         vec4 mvPos = modelViewMatrix * vec4(uPlayerXZ.x + rel.x, wy, uPlayerXZ.y + rel.y, 1.0);
         gl_Position = projectionMatrix * mvPos;
         gl_PointSize = clamp(uSize * (uPointScale / max(1.0, -mvPos.z)), 1.25, 48.0);
-        vColor = aColor;
+        vColor = aColor * (.86 + .14 * sin(aPhase + uTime * 1.16));
       }
     `,
     fragmentShader,

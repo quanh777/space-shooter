@@ -3,6 +3,7 @@ import { HULL_CATALOG, type HullClassId } from '../config/hulls';
 import type { ShopItemId } from '../config/shopItems';
 import {
   SHIP_SLOT_MAP,
+  type StarterWeaponId,
   WEAPON_CATALOG,
   type AugmentId,
   type SectorHazardId,
@@ -78,6 +79,16 @@ import type { GamePhase, GameState, SkillMode } from './types';
 
 export class GameSimulation {
   public state: GameState;
+  private starter: StarterWeaponId = 'pulse_blaster';
+
+  get starterWeapon(): StarterWeaponId { return this.starter; }
+
+  selectStarterWeapon(id: StarterWeaponId): void {
+    if (this.state.phase !== 'MENU') return;
+    this.starter = id;
+    this.state.player.loadout.slots.wing_l1!.weaponId = id;
+  }
+
   private openedFromRest = false;
   private pacingEnabledDefault = false;
 
@@ -118,7 +129,7 @@ export class GameSimulation {
     p.pickupRange = p.pickupRange + meta.pickupBonus;
     p.innatePierce = hullDef.innatePierce ?? 0;
 
-    // Everyone starts with one humble Mk.I gun on the left wing — earn the fireworks yourself
+    p.loadout.slots.wing_l1!.weaponId = this.starter;
     for (let i = 0; i < hullDef.startingDrones; i++) {
       spawnCombatDrone(this.state, this.bus);
     }
@@ -162,6 +173,7 @@ export class GameSimulation {
     this.state = createInitialGameState();
     this.state.pacingEnabled = this.pacingEnabledDefault;
     this.state.phase = 'MENU';
+    this.selectStarterWeapon(this.starter);
     if (prevPhase !== 'MENU') {
       this.bus.emit('PHASE_CHANGED', { from: prevPhase, to: 'MENU' });
     }
@@ -178,6 +190,7 @@ export class GameSimulation {
     this.state.onboarding = createInitialOnboardingState(false);
     this.state.enemies = [];
     this.state.bullets = [];
+    this.state.weaponFields = [];
     this.state.scheduledBullets = [];
     if (clearDrops) {
       this.state.goldPickups = [];
@@ -782,6 +795,13 @@ export class GameSimulation {
   }
 
   private updateAmbientVfx(): void {
+    // Transitions skip combat. Let existing casts fade without carrying damage into the next room.
+    if (this.state.weaponFields.length) {
+      this.state.weaponFields = this.state.weaponFields.filter(field => {
+        field.ageMs += FIXED_DT_MS;
+        return field.ageMs < field.durationMs;
+      });
+    }
     this.state.particles = this.state.particles.filter((pt) => {
       pt.x += pt.vx;
       pt.y += pt.vy;

@@ -7,6 +7,7 @@ import { HULL_CATALOG } from '../../config/hulls';
 import { computeMutationArchetypeCounts, countMutationStacks } from '../../config/mutations';
 import {
   PRIMARY_WEAPON_IDS,
+  WEAPON_CATALOG,
   SKILL_WEAPON_IDS,
 } from '../../config/weapons';
 import type { EventBus } from '../../engine/EventBus';
@@ -25,7 +26,8 @@ import {
   spawnShockwave,
   triggerHitStop,
 } from '../GameState';
-import type { ArenaObstacle, BombProjectile, EnemyEntity, GameState } from '../types';
+import type { ArenaObstacle, BombProjectile, EnemyEntity, GameState, WeaponField } from '../types';
+import { CRESCENT_HALF_ANGLE, IMPLOSION_AT, waveProgress } from '../WeaponField';
 import { hitBoss, hitBossClone, hitBossPylon } from './BossSystem';
 import { registerComboKill } from './ComboSystem';
 import { getEnemyAccentColor } from './EnemySystem';
@@ -142,7 +144,10 @@ function handleEnemyKilled(
 
   spawnShockwave(state, enemy.x, enemy.y, enemy.w * 1.45, accent.hex, 18);
   spawnParticleBurst(state, enemy.x, enemy.y, accent.hex, enemy.type === 'elite' ? 28 : 16, 3.8, 4.2, 28);
-  spawnFloatingText(state, enemy.x, enemy.y - 16, `+${earned}`, '#88eeff', 1.0, 32);
+  const streak = state.combo;
+  const pop = Math.min(1, streak.kills / 13);
+  spawnFloatingText(state, enemy.x, enemy.y - 16, `+${earned}`,
+    streak.kills < 2 ? '#83ffdf' : streak.color, 1 + 0.36 * pop, 32);
 
   if (enemy.type === 'elite' || (isCrit && enemy.type === 'large')) {
     triggerHitStop(state, 32);
@@ -544,6 +549,119 @@ function explodeBomb(state: GameState, bomb: BombProjectile, bus: EventBus): voi
   }
 }
 
+interface FieldTarget {
+  body: { x: number; y: number; id: number; radius: number; hp: number };
+  obstacle?: boolean;
+  hit: (field: WeaponField, damage: number, crit: boolean) => void;
+}
+
+// Snapshot references, since destroying a pylon or a barrel mutates its array.
+function fieldTargets(state: GameState, bus: EventBus): FieldTarget[] {
+  const targets: FieldTarget[] = [];
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    targets.push({ body: e, hit: (field, damage, crit) => {
+      const accent = WEAPON_CATALOG[field.kind].accent;
+      if (field.kind === 'sun_crescent') applyElementalImpact(state, e, damage, 'burn', bus);
+      if (field.kind === 'frost_nova') e.ionizedMs = Math.max(e.ionizedMs ?? 0, 1800);
+      if (field.kind === 'arc_weaver' && (e.burnMs ?? 0) > 0) {
+        applyElementalImpact(state, e, damage, 'ion', bus);
+      }
+      applyDirectEnemyDamage(state, e, damage, crit, bus, accent, parseInt(accent.slice(1), 16));
+    } });
+  }
+  const boss = state.boss;
+  if (boss && !boss.entering && !boss.dying) {
+    for (const py of boss.pylons) targets.push({ body: py,
+      hit: (_, d, crit) => hitBossPylon(state, boss, py, d, crit, bus) });
+    for (const clone of boss.clones) targets.push({ body: clone,
+      hit: (_, d, crit) => hitBossClone(state, boss, clone, d, crit, bus) });
+    // The twin shares its damage pool, so an expanding wave can hit only one hull.
+    targets.push({ body: boss, hit: (_, d, crit) => hitBoss(state, boss, d, crit, boss.x, boss.y, bus) });
+    const twin = boss.twin;
+    if (twin) targets.push({
+      body: { ...twin, hp: boss.hp, id: boss.id },
+      hit: (_, d, crit) => {
+        twin.hitFlash = 1;
+        hitBoss(state, boss, d, crit, twin.x, twin.y, bus);
+      },
+    });
+  }
+  const obj = state.raid.activeObjective;
+  if (obj && !obj.completed && obj.kind !== 'vault') {
+    targets.push({ body: obj, hit: (_, d, crit) => damageRaidObjective(state, d, obj.x, obj.y, bus, crit) });
+  }
+  for (const ob of state.arenaObstacles) {
+    targets.push({ body: ob, obstacle: true, hit: (_, d) => damageArenaObstacle(state, ob, d, bus) });
+  }
+  return targets;
+}
+
+function updateWeaponFields(state: GameState, bus: EventBus, dtMs: number, buff: number, critChance: number): void {
+  if (!state.weaponFields.length) return;
+  let targets: FieldTarget[] | undefined;
+  for (const field of state.weaponFields) {
+    const prev = field.ageMs / field.durationMs;
+    field.ageMs += dtMs;
+    const t = field.ageMs / field.durationMs;
+    if (field.kind === 'arc_weaver' && field.path.length) continue;
+    if (field.kind === 'void_bloom') {
+      if (prev >= IMPLOSION_AT) continue;
+      for (const e of state.enemies) {
+        if (e.hp > 0) applySingularityPull(e, field.x, field.y, field.radius, 285, dtMs / 1000, .46);
+      }
+      if (t < IMPLOSION_AT) continue;
+      spawnShockwave(state, field.x, field.y, field.radius, 0xd08aff, 15);
+      bus.emit('SINGULARITY_DETONATED', { x: field.x, y: field.y, radius: field.radius });
+    }
+    targets ??= fieldTargets(state, bus);
+    const strike = (target: FieldTarget, multiplier = 1) => {
+      field.hitIds.add(target.body.id);
+      const crit = Math.random() < critChance + (field.manualAim ? MANUAL_AIM_CRIT_BONUS : 0);
+      const damage = field.damage * multiplier * buff * (crit ? PLAYER_BASE.critMultiplier : 1);
+      target.hit(field, Math.max(1, Math.round(damage)), crit);
+    };
+    const dx = Math.cos(field.angle);
+    const dy = Math.sin(field.angle);
+    if (field.kind === 'arc_weaver') {
+      let { x, y } = field;
+      field.path.push({ x, y });
+      for (let hop = 0; hop < field.jumps; hop++) {
+        let best: FieldTarget | undefined;
+        let score = Infinity;
+        for (const target of targets) {
+          const b = target.body;
+          if (b.hp <= 0 || field.hitIds.has(b.id)) continue;
+          const dist = Math.hypot(b.x - x, b.y - y);
+          if (dist > (hop ? 178 : field.radius) + b.radius) continue;
+          if (!hop && (b.x - x) * dx + (b.y - y) * dy + b.radius < dist * .88) continue;
+          const shielded = state.boss?.pylons.length && b.id === state.boss.id;
+          const cost = dist + (target.obstacle ? 1000 : shielded ? 600 : 0);
+          if (cost < score) { best = target; score = cost; }
+        }
+        if (!best) break;
+        x = best.body.x;
+        y = best.body.y;
+        field.path.push({ x, y });
+        strike(best, .78 ** hop);
+      }
+      if (field.path.length === 1) field.path.push({ x: x + dx * 125, y: y + dy * 125 });
+      continue;
+    }
+    const radius = field.radius * (field.kind === 'void_bloom' ? 1 : waveProgress(field));
+    for (const target of targets) {
+      const b = target.body;
+      if (b.hp <= 0 || field.hitIds.has(b.id)) continue;
+      const x = b.x - field.x, y = b.y - field.y;
+      const dist = Math.hypot(x, y);
+      if (dist > radius + b.radius) continue;
+      if (field.kind === 'sun_crescent' && x * dx + y * dy + b.radius < dist * Math.cos(CRESCENT_HALF_ANGLE)) continue;
+      strike(target);
+    }
+  }
+  state.weaponFields = state.weaponFields.filter(f => f.ageMs < f.durationMs);
+}
+
 export function updateCombatSystem(
   state: GameState,
   bus: EventBus,
@@ -619,6 +737,7 @@ export function updateCombatSystem(
 
   const synCombat = computeActiveSynergies(p);
   const effectiveCritChance = PLAYER_BASE.critChance + (synCombat.tiers.AETHER >= 2 ? 0.1 : 0);
+  updateWeaponFields(state, bus, dtMs, dmgBuff, effectiveCritChance);
   const archCounts = computeMutationArchetypeCounts(p.activeMutations);
   const hullDef = HULL_CATALOG[p.hullId];
   const gravBulletStacks = countMutationStacks(p.activeMutations, 'gravity_bullets');

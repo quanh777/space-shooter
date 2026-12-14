@@ -343,6 +343,7 @@ export function createInitialGameState(): GameState {
     shockwaves: [],
     afterimages: [],
     floatingTexts: [],
+    weaponFields: [],
     playerBeams: [],
     lightningArcs: [],
 

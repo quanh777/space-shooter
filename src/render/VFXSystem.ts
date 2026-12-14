@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { WeaponFieldBatch } from './WeaponFieldBatch';
+import { BlastBatch, type BlastKind } from './BlastBatch';
+import { COMET, CometBatch, cometStyle } from './CometBatch';
 import { WORLD_SCALE, arenaToWorldX, arenaToWorldZ } from '../config/constants';
 import type { BossArchetype, GameState, GraphicsQuality } from '../game/types';
 import {
@@ -13,6 +16,7 @@ import {
 const MAX_PARTICLES = 800;
 const MAX_PLAYER_BULLETS = 320;
 const MAX_ENEMY_CLASS_BULLETS = 360;
+const MAX_PROJECTILE_HALOS = 4 * MAX_ENEMY_CLASS_BULLETS;
 const MAX_CHARGE_ORBS = 64;
 const MAX_COINS = 220;
 const MAX_SHOCKWAVES = 40;
@@ -127,17 +131,34 @@ class DynamicRibbonTrail {
     geo.setAttribute('color', this.colAttr);
     geo.setIndex(indices);
 
-    this.mesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
+    const uv = new THREE.BufferAttribute(new Float32Array(vertCount * 2), 2);
+    for (let i = 0; i < vertCount; i++) uv.setXY(i, (i >> 1) / (maxPoints - 1), i % 2);
+    geo.setAttribute('uv', uv);
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+      vertexShader: /* glsl */ `
+        out vec3 vColor;
+        out vec2 vUv;
+        void main() {
+          vColor = color;
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: /* glsl */ `
+        in vec3 vColor;
+        in vec2 vUv;
+        out vec4 fragColor;
+        void main() {
+          float y = abs(vUv.y * 2. - 1. + .11 * sin(vUv.x * 26.));
+          float shine = exp(-8. * y);
+          float filament = exp(-14. * abs(y - .48));
+          vec3 light = vColor * (.82 * exp(-3. * y) + .72 * filament + shine);
+          light += vec3(.86, 1., .7) * shine * max(vColor.b, vColor.g);
+          fragColor = vec4(light * (1. - smoothstep(.69, 1., y)), 1.);
+        }`,
+    }));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }
@@ -169,12 +190,12 @@ class DynamicRibbonTrail {
       }
     } else {
       const head = this.points[0];
-      const dSq = (head.x - x) ** 2 + (head.z - z) ** 2;
+      // Measure from the last fixed sample so high frame rates still build a wake.
+      const anchor = this.points[1];
+      const dSq = (head.x - anchor.x) ** 2 + (head.z - anchor.z) ** 2;
       if (dSq > 0.08) {
-        this.points.unshift(new THREE.Vector3(x, y, z));
-        if (this.points.length > this.maxPoints) {
-          this.points.pop();
-        }
+        const point = this.points.length === this.maxPoints ? this.points.pop()! : new THREE.Vector3();
+        this.points.unshift(point.set(x, y, z));
       } else {
         head.set(x, y, z);
       }
@@ -191,6 +212,7 @@ class DynamicRibbonTrail {
     const pos = this.posAttr.array as Float32Array;
     const col = this.colAttr.array as Float32Array;
 
+    let distance = 0;
     for (let i = 0; i < this.maxPoints; i++) {
       const idx = Math.min(i, count - 1);
       const curr = this.points[idx];
@@ -203,7 +225,8 @@ class DynamicRibbonTrail {
       tx /= len;
       tz /= len;
 
-      const t = i / Math.max(1, count - 1);
+      distance += curr.distanceTo(prev);
+      const t = Math.min(1, Math.max(i / Math.max(1, count - 1), distance / 9));
       const w = halfWidth * Math.max(0, 1 - t);
       const alpha = (i >= count ? 0 : (1 - t) ** 1.7) * fadeStrength;
 
@@ -286,6 +309,30 @@ function createPetalGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+// Shared radial falloff keeps incoming fire readable when post-process bloom is off.
+function createProjectileHalos(): THREE.InstancedMesh {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let i = 0; i < size * size; i++) {
+    const u = ((i % size) + 0.5) / size - 0.5;
+    const v = (Math.floor(i / size) + 0.5) / size - 0.5;
+    const r = 2 * Math.hypot(u, v);
+    pixels[i * 4 + 3] = Math.round(210 * Math.max(0, 1 - r) ** 2.6);
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  const mesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }),
+    MAX_PROJECTILE_HALOS
+  );
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return mesh;
+}
+
 function createHexCreditChipGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   const r = 0.54;
@@ -330,10 +377,33 @@ function createDebrisPlateGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function createSparkNeedleGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.OctahedronGeometry(0.14, 0);
-  geo.scale(3.2, 0.45, 0.45);
-  return geo;
+// Reuse the same four-point flash texture for impacts and muzzle glints.
+function createGlintMap(): THREE.DataTexture {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let i = 0; i < size * size; i++) {
+    const x = Math.abs(((i % size) + .5) / size * 2 - 1);
+    const y = Math.abs((Math.floor(i / size) + .5) / size * 2 - 1);
+    const spine = Math.exp(-y * 19 - x * 2) + Math.exp(-x * 24 - y * 3.2);
+    const corona = Math.exp(-Math.hypot(x, y) * 5);
+    pixels[i * 4 + 3] = Math.round(255 * Math.min(1, (spine + corona) * (1 - Math.max(x, y) ** 4)));
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createDashWake(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(1.64, 0);
+  shape.quadraticCurveTo(.02, .18, -1.58, 2.03);
+  shape.quadraticCurveTo(-1.05, .84, .24, .12);
+  shape.lineTo(-2.28, 0);
+  shape.lineTo(.24, -.12);
+  shape.quadraticCurveTo(-1.05, -.84, -1.58, -2.03);
+  shape.quadraticCurveTo(.02, -.18, 1.64, 0);
+  return new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2);
 }
 
 export class VFXSystem {
@@ -341,9 +411,11 @@ export class VFXSystem {
 
   private particleInst: THREE.InstancedMesh;
 
-  // Dual-layer player rail-darts (bright core + glowing energy jacket)
-  private playerBulletCoreInst: THREE.InstancedMesh;
-  private playerBulletGlowInst: THREE.InstancedMesh;
+  private readonly fields = new WeaponFieldBatch();
+  private readonly blasts = new BlastBatch();
+  private readonly comets = new CometBatch(MAX_PLAYER_BULLETS + 4 * MAX_ENEMY_CLASS_BULLETS);
+  private readonly projectileHalos = createProjectileHalos();
+  private readonly hostileGlow = new THREE.Color(0xff3653);
 
   // 4 distinct enemy bullet families so you can read danger from shapes alone
   private enemyBoltCoreInst: THREE.InstancedMesh;
@@ -358,17 +430,18 @@ export class VFXSystem {
   private chargeOrbInst: THREE.InstancedMesh;
   private coinInst: THREE.InstancedMesh;
 
-  // Live 3D wingtip contrails, missile ribbons, muzzle starbursts & active shader uniforms
+  // Live 3D engine trails, missile ribbons, muzzle starbursts & active shader uniforms
   private plasmaMaterials: THREE.ShaderMaterial[] = [];
   private deathRayMat: THREE.ShaderMaterial;
-  private wingTrailL = new DynamicRibbonTrail(22);
-  private wingTrailR = new DynamicRibbonTrail(22);
+  private engineTrailL = new DynamicRibbonTrail(22);
+  private engineTrailR = new DynamicRibbonTrail(22);
   private missileTrailPool: DynamicRibbonTrail[] = [];
   private missileTrailMap = new Map<number, DynamicRibbonTrail>();
-  private muzzleFlashL: THREE.Group;
-  private muzzleFlashR: THREE.Group;
-  private readonly afterimageCyan = new THREE.Color(0x55ffff);
-  private readonly afterimageViolet = new THREE.Color(0xa855f7);
+  private readonly muzzlePool: { mesh: THREE.Mesh; life: number; scale: number }[] = [];
+  private muzzleCursor = 0;
+  private readonly socket = new THREE.Vector3();
+  private readonly afterimageMint = new THREE.Color(0xa4ffb2);
+  private readonly afterimageGreen = new THREE.Color(0x4cff35);
 
   private shockwavePool: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial }> = [];
   private fireballPool: FireballSlot[] = [];
@@ -489,24 +562,10 @@ export class VFXSystem {
       return m;
     };
 
-    // 2. Player dual-layer rail-darts (GLSL3 plasma sheath)
-    this.playerBulletCoreInst = new THREE.InstancedMesh(
-      createRailDartGeometry(1.5, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      MAX_PLAYER_BULLETS
-    );
-    this.playerBulletCoreInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.playerBulletCoreInst.frustumCulled = false;
-
-    this.playerBulletGlowInst = new THREE.InstancedMesh(
-      createFinnedBoltGeometry(1.95, 0.56, 0.18),
-      makePlasmaMat(0.92, 0.78, 1.75),
-      MAX_PLAYER_BULLETS
-    );
-    this.playerBulletGlowInst.setColorAt(0, new THREE.Color(0xffffff));
-    this.playerBulletGlowInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.playerBulletGlowInst.frustumCulled = false;
-    this.group.add(this.playerBulletGlowInst, this.playerBulletCoreInst);
+    this.group.add(this.comets, this.projectileHalos, this.blasts, this.fields);
+    // Keep incoming fire visible through the smoke.
+    this.comets.renderOrder = 2;
+    this.projectileHalos.renderOrder = 2;
 
     // 3a. Enemy 'bolt': angry finned plasma dart
     this.enemyBoltCoreInst = new THREE.InstancedMesh(
@@ -519,7 +578,7 @@ export class VFXSystem {
 
     this.enemyBoltShellInst = new THREE.InstancedMesh(
       createFinnedBoltGeometry(1.5, 0.58, 0.22),
-      makePlasmaMat(0.92, 0.72, 1.68),
+      makePlasmaMat(0.92, 0.23, 1.55),
       MAX_ENEMY_CLASS_BULLETS
     );
     this.enemyBoltShellInst.setColorAt(0, new THREE.Color(0xffffff));
@@ -538,7 +597,7 @@ export class VFXSystem {
 
     this.enemyNeedleShellInst = new THREE.InstancedMesh(
       createRailDartGeometry(2.4, 0.36),
-      makePlasmaMat(0.86, 0.68, 1.8),
+      makePlasmaMat(0.86, 0.29, 1.65),
       MAX_ENEMY_CLASS_BULLETS
     );
     this.enemyNeedleShellInst.setColorAt(0, new THREE.Color(0xffffff));
@@ -557,7 +616,7 @@ export class VFXSystem {
 
     this.enemyOrbShellInst = new THREE.InstancedMesh(
       new THREE.OctahedronGeometry(0.64, 0),
-      makePlasmaMat(0.88, 0.65, 1.65),
+      makePlasmaMat(0.88, 0.28, 1.5),
       MAX_ENEMY_CLASS_BULLETS
     );
     this.enemyOrbShellInst.setColorAt(0, new THREE.Color(0xffffff));
@@ -568,53 +627,38 @@ export class VFXSystem {
     // 3d. Enemy 'petal': deceptive crystal blossom blade (Summoner signature)
     this.enemyPetalInst = new THREE.InstancedMesh(
       createPetalGeometry(),
-      makePlasmaMat(0.95, 0.72, 1.72),
+      makePlasmaMat(0.95, 0.27, 1.62),
       MAX_ENEMY_CLASS_BULLETS
     );
     this.enemyPetalInst.setColorAt(0, new THREE.Color(0xffffff));
     this.enemyPetalInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.enemyPetalInst.frustumCulled = false;
     this.group.add(this.enemyPetalInst);
+    for (const shell of [this.enemyBoltShellInst, this.enemyOrbShellInst, this.enemyNeedleShellInst, this.enemyPetalInst]) {
+      shell.renderOrder = 3;
+    }
 
-    // Dynamic wingtip contrails, missile ribbons, and muzzle starburst flashes
-    this.group.add(this.wingTrailL.mesh, this.wingTrailR.mesh);
+    // Dynamic engine trails, missile ribbons, and muzzle starburst flashes
+    this.group.add(this.engineTrailL.mesh, this.engineTrailR.mesh);
     for (let i = 0; i < MAX_MISSILE_TRAILS; i++) {
       const tr = new DynamicRibbonTrail(18);
       this.group.add(tr.mesh);
       this.missileTrailPool.push(tr);
     }
 
-    const muzzleGeo = new THREE.OctahedronGeometry(0.44, 0);
-    muzzleGeo.scale(2.05, 0.68, 0.68);
-    const muzzleCoreGeo = new THREE.OctahedronGeometry(0.24, 0);
-    muzzleCoreGeo.scale(1.6, 0.65, 0.65);
+    const glint = createGlintMap();
+    const muzzleGeo = new THREE.PlaneGeometry(3.8, 2.6).rotateX(-Math.PI / 2);
     const muzzleMat = new THREE.MeshBasicMaterial({
-      color: 0x8cf4ff,
-      transparent: true,
-      opacity: 0.94,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+      color: 0xbcffec, map: glint, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    const muzzleCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.98,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const buildMuzzleStar = (): THREE.Group => {
-      const grp = new THREE.Group();
-      const finA = new THREE.Mesh(muzzleGeo, muzzleMat);
-      const finB = new THREE.Mesh(muzzleGeo, muzzleMat);
-      finB.rotation.x = Math.PI * 0.5;
-      const core = new THREE.Mesh(muzzleCoreGeo, muzzleCoreMat);
-      grp.add(finA, finB, core);
-      grp.visible = false;
-      return grp;
-    };
-    this.muzzleFlashL = buildMuzzleStar();
-    this.muzzleFlashR = buildMuzzleStar();
-    this.group.add(this.muzzleFlashL, this.muzzleFlashR);
+    for (let i = 0; i < 10; i++) {
+      const mesh = new THREE.Mesh(muzzleGeo, muzzleMat);
+      mesh.visible = false;
+      this.muzzlePool.push({ mesh, life: 0, scale: 1 });
+      this.group.add(mesh);
+    }
+
 
     // 4. Muzzle charge bulbs (the enemy's loud "I'm about to shoot" glow)
     this.chargeOrbInst = new THREE.InstancedMesh(
@@ -684,7 +728,7 @@ export class VFXSystem {
     }
 
     // 6c. Pooled half-sphere blast domes with hex energy shimmer
-    const domeGeo = new THREE.SphereGeometry(1.0, 24, 14);
+    const domeGeo = new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2);
     for (let i = 0; i < MAX_BLAST_DOMES; i++) {
       const mat = createBlastDomeMaterial();
       const mesh = new THREE.Mesh(domeGeo, mat);
@@ -703,8 +747,9 @@ export class VFXSystem {
 
     // 6d. Velocity-stretched hot sparks + spinning chunks of armor scrap
     this.sparkInst = new THREE.InstancedMesh(
-      createSparkNeedleGeometry(),
+      new THREE.PlaneGeometry(1.55, 1.14).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
+        map: glint,
         color: 0xffffff,
         transparent: true,
         opacity: 0.96,
@@ -735,8 +780,7 @@ export class VFXSystem {
     this.group.add(this.debrisInst);
 
     // 7. Ghostly afterimage silhouettes left behind when you spam Spacebar dash
-    const ghostGeo = new THREE.ConeGeometry(1.15, 3.2, 4);
-    ghostGeo.rotateZ(-Math.PI / 2);
+    const ghostGeo = createDashWake();
     for (let i = 0; i < MAX_AFTERIMAGES; i++) {
       const m = new THREE.Mesh(
         ghostGeo,
@@ -1434,7 +1478,8 @@ export class VFXSystem {
     duration: number,
     delay: number,
     colorHex: number,
-    riseSpeed: number
+    riseSpeed: number,
+    plasma = false
   ): void {
     let slot = this.fireballPool.find((f) => !f.active);
     if (!slot) {
@@ -1455,6 +1500,7 @@ export class VFXSystem {
     slot.mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
     slot.mesh.visible = delay <= 0;
     slot.mat.uniforms.uSeed.value = Math.random() * 100;
+    slot.mat.uniforms.uPlasma.value = plasma;
     slot.mat.uniforms.uProgress.value = 0;
     slot.mat.uniforms.uTint.value.setHex(colorHex);
   }
@@ -1494,6 +1540,12 @@ export class VFXSystem {
   ): void {
     const wx = arenaToWorldX(arenaX);
     const wz = arenaToWorldZ(arenaY);
+    const flash = this.muzzlePool[this.muzzleCursor];
+    this.muzzleCursor = (this.muzzleCursor + 1) % this.muzzlePool.length;
+    flash.mesh.position.set(wx, 0.68, wz);
+    flash.mesh.rotation.set(0, -angleRad, 0);
+    flash.life = 1;
+    flash.scale = heavy ? 1.55 : 1.1;
     const count = this.scaleFxCount(heavy ? 6 : 3, 2);
     for (let i = 0; i < count; i++) {
       if (this.sparks.length >= MAX_SPARKS) this.sparks.shift();
@@ -1547,6 +1599,22 @@ export class VFXSystem {
     }
   }
 
+  // Graze glints converge on the ship as the chrono meter charges.
+  public spawnGraze(x: number, y: number, shipX: number, shipY: number): void {
+    const count = this.scaleFxCount(6, 3);
+    for (let i = 0; i < count; i++) {
+      if (this.sparks.length >= MAX_SPARKS) this.sparks.shift();
+      const duration = 0.11 + i * 0.016;
+      this.sparks.push({
+        x: arenaToWorldX(x), y: 0.55, z: arenaToWorldZ(y),
+        vx: (shipX - x) * WORLD_SCALE / duration,
+        vy: 2 + i * 0.46,
+        vz: (shipY - y) * WORLD_SCALE / duration,
+        age: 0, duration, thickness: 0.95, colorHex: i === 0 ? 0xffffff : 0x54ffdf,
+      });
+    }
+  }
+
   public spawnHitSparks(
     arenaX: number,
     arenaY: number,
@@ -1583,7 +1651,7 @@ export class VFXSystem {
       });
     }
 
-    if (isCrit) {
+    if (isCrit && this.extraShockwaves.length < 32) {
       this.extraShockwaves.push({
         x: wx,
         z: wz,
@@ -1604,12 +1672,21 @@ export class VFXSystem {
     }
   }
 
-  public spawnExplosion(arenaX: number, arenaY: number, tier: ExplosionTier, colorHex: number): void {
+  public spawnExplosion(
+    arenaX: number, arenaY: number, tier: ExplosionTier, tint: number, kind: BlastKind = 'fire'
+  ): void {
     const wx = arenaToWorldX(arenaX);
     const wz = arenaToWorldZ(arenaY);
+    const radius = tier === 'small' ? 4.6 : tier === 'medium' ? 7.4 : tier === 'heavy' ? 13.6 : 22;
+    const duration = tier === 'small' ? .55 : tier === 'medium' ? .78 : tier === 'heavy' ? 1 : 1.48;
+    const colorHex = kind === 'fire' ? 0xff6a17 : tint;
+    this.blasts.spawn(wx, wz, radius, duration, kind);
 
-    if (tier === 'small') {
-      this.allocFireball(wx, 0.55, wz, 0.45, 2.25, 0.44, 0, colorHex, 1.4);
+    if (kind !== 'fire') {
+      this.allocBlastDome(wx, wz, radius * .68, duration * .45, tint);
+      this.allocFireball(wx, .54, wz, .38, radius * .24, duration * .52, 0, tint, 1.4, true);
+    } else if (tier === 'small') {
+      this.allocFireball(wx, 0.55, wz, 0.45, 2.25, 0.49, 0, tint, 1.4);
     } else if (tier === 'medium') {
       this.allocFireball(wx, 0.65, wz, 0.65, 3.6, 0.58, 0, colorHex, 1.7);
       for (let i = 0; i < 2; i++) {
@@ -1727,6 +1804,7 @@ export class VFXSystem {
   }
 
   private resetExplosions(): void {
+    this.blasts.reset();
     for (const f of this.fireballPool) {
       f.active = false;
       f.mesh.visible = false;
@@ -1986,7 +2064,9 @@ export class VFXSystem {
     }
   }
 
-  update(state: GameState, elapsedSec: number, frameDt = 1 / 60): void {
+  update(state: GameState, elapsedSec: number, frameDt = 1 / 60,
+    engines?: { thrusterLeft: THREE.Object3D; thrusterRight: THREE.Object3D }
+  ): void {
     this.vfxFrameCounter++;
     const dt = Math.min(0.05, Math.max(0.001, frameDt));
     const now = state.simTimeMs;
@@ -2001,49 +2081,27 @@ export class VFXSystem {
     this.deathRayMat.uniforms.uTime.value = elapsedSec;
     this.updateBossTransformVfx(state, elapsedSec, dt);
 
-    // 0. Player wingtip contrails, muzzle flashes & homing missile ribbons
-    if (state.phase === 'PLAYING' || state.phase === 'PAUSED' || state.phase === 'SHOP') {
-      const p = state.player;
-      const px = arenaToWorldX(p.x);
-      const pz = arenaToWorldZ(p.y);
-      const cosF = Math.cos(p.facingAngle);
-      const sinF = Math.sin(p.facingAngle);
+    // The engine sockets include the model's roll, scale and dash stretch.
+    if (state.phase === 'PLAYING' && engines && (state.player.moving || state.player.dashActive)) {
+      const dash = state.player.dashActive;
+      const width = dash ? .57 : .34;
+      const strength = dash ? .95 : .52;
+      const v = this.socket;
+      engines.thrusterLeft.getWorldPosition(v);
+      this.engineTrailL.update(v.x, v.y, v.z, width, 0x6dff29, strength);
+      engines.thrusterRight.getWorldPosition(v);
+      this.engineTrailR.update(v.x, v.y, v.z, width, 0x6dff29, strength);
+    } else if (state.phase !== 'PAUSED') {
+      this.engineTrailL.reset();
+      this.engineTrailR.reset();
+    }
 
-      const wingX = p.dashActive ? -1.48 : -1.24;
-      const wingSpan = p.dashActive ? 1.88 : 2.46;
-      const trailCol = p.dashActive ? 0x66ffff : 0x22ccff;
-      const trailW = p.dashActive ? 0.34 : p.moving ? 0.19 : 0.10;
-
-      // Map Blender +Y wingtips into Three.js -/+Z (left & right wing edges)
-      const lx = px + wingX * cosF + wingSpan * sinF;
-      const lz = pz + wingX * sinF - wingSpan * cosF;
-      const rx = px + wingX * cosF - wingSpan * sinF;
-      const rz = pz + wingX * sinF + wingSpan * cosF;
-
-      this.wingTrailL.update(lx, 0.52, lz, trailW, trailCol, p.dashActive ? 1.1 : 0.72);
-      this.wingTrailR.update(rx, 0.52, rz, trailW, trailCol, p.dashActive ? 1.1 : 0.72);
-
-      if (p.shotRecoil > 0.42) {
-        const gunX = 1.52;
-        const gunZ = 1.15;
-        this.muzzleFlashL.visible = true;
-        this.muzzleFlashR.visible = true;
-        this.muzzleFlashL.position.set(px + gunX * cosF + gunZ * sinF, 0.25, pz + gunX * sinF - gunZ * cosF);
-        this.muzzleFlashR.position.set(px + gunX * cosF - gunZ * sinF, 0.25, pz + gunX * sinF + gunZ * cosF);
-        this.muzzleFlashL.rotation.set(elapsedSec * 25, -p.facingAngle, 0);
-        this.muzzleFlashR.rotation.set(-elapsedSec * 25, -p.facingAngle, 0);
-        const mScale = 0.45 + p.shotRecoil * 0.95;
-        this.muzzleFlashL.scale.setScalar(mScale);
-        this.muzzleFlashR.scale.setScalar(mScale);
-      } else {
-        this.muzzleFlashL.visible = false;
-        this.muzzleFlashR.visible = false;
-      }
-    } else {
-      this.wingTrailL.reset();
-      this.wingTrailR.reset();
-      this.muzzleFlashL.visible = false;
-      this.muzzleFlashR.visible = false;
+    for (const flash of this.muzzlePool) {
+      if (state.phase !== 'PLAYING') flash.life = 0;
+      flash.mesh.visible = flash.life > 0;
+      if (!flash.mesh.visible) continue;
+      flash.mesh.scale.setScalar(flash.scale * flash.life);
+      flash.life = Math.max(0, flash.life - dt * 12);
     }
 
     // Nova missile contrails
@@ -2096,10 +2154,12 @@ export class VFXSystem {
 
     // 2. Dual-layer player & enemy projectiles
     let pCountB = 0;
+    let cometCount = 0;
     let boltCount = 0;
     let needleCount = 0;
     let orbCount = 0;
     let petalCount = 0;
+    let haloCount = 0;
 
     for (const b of state.bullets) {
       const wx = arenaToWorldX(b.x);
@@ -2108,23 +2168,17 @@ export class VFXSystem {
 
       if (!b.isEnemy) {
         if (pCountB >= MAX_PLAYER_BULLETS) continue;
-        const lenMult = b.visualStyle === 'needle' || b.isCritVisual ? 1.38 : 1.0;
-        const thickMult = b.isCritVisual ? 1.25 : 1.0;
-
-        this.dummy.position.set(wx, 0.38, wz);
+        const length = b.visualStyle === 'needle' ? 10.8 : b.visualStyle === 'orb' ? 5.4 : b.homing ? 5.8 : 7.8;
+        this.dummy.position.set(wx, 0.42, wz);
         this.dummy.rotation.set(0, angleY, 0);
-        this.dummy.scale.set(lenMult, thickMult, thickMult);
+        this.dummy.scale.set(length, 1, b.isCritVisual ? 3.55 : b.visualStyle === 'orb' ? 2.1 : 2.85);
         this.dummy.updateMatrix();
-
-        this.playerBulletCoreInst.setMatrixAt(pCountB, this.dummy.matrix);
-        this.playerBulletGlowInst.setMatrixAt(pCountB, this.dummy.matrix);
-        this.tempColor.setHex(b.hex);
-        this.playerBulletGlowInst.setColorAt(pCountB, this.tempColor);
+        this.comets.put(cometCount++, this.dummy.matrix, cometStyle(b, state.player.hullId), b.id, b.age * b.speed * WORLD_SCALE / length);
         pCountB++;
       } else {
         const style = b.visualStyle ?? 'orb';
         const baseScale = (b.radius / 5.5) * (b.isCritVisual ? 1.35 : 1.0);
-        this.tempColor.setHex(b.hex);
+        this.tempColor.setHex(b.hex).lerp(this.hostileGlow, 0.62);
 
         if (style === 'bolt') {
           if (boltCount >= MAX_ENEMY_CLASS_BULLETS) continue;
@@ -2171,10 +2225,24 @@ export class VFXSystem {
           orbCount++;
         }
       }
+
+      if (!b.isEnemy) continue;
+      const diameter = Math.max(2.6, b.radius * WORLD_SCALE * 6);
+      this.dummy.position.set(wx, 0.32, wz);
+      this.dummy.rotation.set(0, angleY, 0);
+      this.dummy.scale.set(diameter, 1, diameter);
+      this.dummy.updateMatrix();
+      this.projectileHalos.setMatrixAt(haloCount, this.dummy.matrix);
+      this.projectileHalos.setColorAt(haloCount++, this.hostileGlow);
+      const length = diameter * (b.visualStyle === 'needle' ? 1.65 : 1.05);
+      this.dummy.scale.set(length, 1, diameter * .52);
+      this.dummy.updateMatrix();
+      this.comets.put(cometCount++, this.dummy.matrix, COMET.hostile, b.id, b.age * b.speed * WORLD_SCALE / length);
     }
 
-    this.commitInstanced(this.playerBulletCoreInst, pCountB);
-    this.commitInstanced(this.playerBulletGlowInst, pCountB);
+    this.commitInstanced(this.projectileHalos, haloCount);
+    this.comets.finish(cometCount, elapsedSec);
+    this.fields.update(state.weaponFields);
     this.commitInstanced(this.enemyBoltCoreInst, boltCount);
     this.commitInstanced(this.enemyBoltShellInst, boltCount);
     this.commitInstanced(this.enemyNeedleCoreInst, needleCount);
@@ -2337,6 +2405,8 @@ export class VFXSystem {
       this.shockwavePool[i].mesh.visible = false;
     }
 
+    this.blasts.update(dt);
+
     // 5b. 3D displaced noise fireballs
     for (const fb of this.fireballPool) {
       if (!fb.active) continue;
@@ -2408,7 +2478,7 @@ export class VFXSystem {
       this.dummy.scale.set(lenScale, thick, thick);
       this.dummy.updateMatrix();
       this.sparkInst.setMatrixAt(spCount, this.dummy.matrix);
-      this.tempColor.setHex(sp.colorHex).multiplyScalar(1.3 - t * 0.9);
+      this.tempColor.setHex(sp.colorHex).multiplyScalar(2.3 - t * 1.72);
       this.sparkInst.setColorAt(spCount, this.tempColor);
       spCount++;
     }
@@ -2447,7 +2517,7 @@ export class VFXSystem {
     }
     this.commitInstanced(this.debrisInst, dbCount);
 
-    // 6. Dash ghost silhouettes fading cyan-to-violet
+    // 6. Swept green crescents behind the engines
     for (let i = 0; i < MAX_AFTERIMAGES; i++) {
       const mesh = this.afterimagePool[i];
       const ai = state.afterimages[i];
@@ -2461,8 +2531,8 @@ export class VFXSystem {
       const ratio = ai.life / Math.max(1, ai.maxLife);
       mesh.scale.set(1.0 + (1 - ratio) * 0.45, 0.4, 0.92);
       const mat = mesh.material as THREE.MeshBasicMaterial;
-      mat.color.copy(this.afterimageCyan).lerp(this.afterimageViolet, 1 - ratio);
-      mat.opacity = ratio * 0.52;
+      mat.color.copy(this.afterimageMint).lerp(this.afterimageGreen, 1 - ratio);
+      mat.opacity = ratio * 0.32;
     }
 
     // 7. Boss hardware show: death rays, shield pylons, decoys, orbital strikes & gravity wells

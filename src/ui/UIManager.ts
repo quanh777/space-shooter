@@ -39,6 +39,7 @@ import {
   MANUFACTURER_SYNERGIES,
   PRIMARY_UPGRADE_DEFS,
   PRIMARY_WEAPON_IDS,
+  STARTER_WEAPONS,
   SECTOR_HAZARDS,
   SHIP_GRID_SLOTS,
   SHIP_SLOT_MAP,
@@ -89,6 +90,7 @@ import {
   type LeaderboardService,
 } from '../services/LeaderboardService';
 import { metaProgression } from '../services/MetaProgressionService';
+import { describe, iconOnly, installIconHints, localizeIcons } from './IconControls';
 import { createTierStarsEl, createUiIcon, setIconText, type UiIconId } from './TacticalIcons';
 
 const LANG_STORAGE_KEY = 'spaceshooter_lang';
@@ -692,11 +694,8 @@ export class UIManager {
 
     this.bindEvents();
     this.initControlDeckSimulator();
+    installIconHints();
     this.applyLanguage();
-    this.syncAudioButtons();
-    this.syncControlButtons();
-    this.syncQualityButtons();
-    this.syncGpuAdvisorUi();
     this.scene.setQualityChangedCallback(() => {
       this.syncQualityButtons();
       if (!this.pauseOverlay.classList.contains('hidden')) {
@@ -709,7 +708,7 @@ export class UIManager {
     bus.on('ONBOARDING_COMPLETED', () => {
       this.markOnboardingCompleted();
       this.lastOnboardingKey = '';
-      this.showCoachTip(this.t.onbCompleteMsg);
+      this.showCoachTip('check', this.t.onbCompleteMsg);
     });
     bus.on('BOSS_ENTRY_IMPACT', () => this.triggerBossIntroSlam());
     bus.on('COMBO_KILL', () => this.triggerComboKillPop());
@@ -1135,10 +1134,11 @@ export class UIManager {
 
   private syncAudioButtons(): void {
     const muted = this.sound.isMuted();
-    const label = muted ? 'AUD:OFF' : 'AUD:ON';
-    this.muteQuickLabel.textContent = label;
+    const label = this.lang === 'vi' ? (muted ? 'Bật âm thanh' : 'Tắt âm thanh') : (muted ? 'Unmute' : 'Mute');
+    iconOnly(this.muteQuickLabel, muted ? 'mute' : 'audio', label);
+    describe(this.muteQuickBtn, label);
     this.muteQuickBtn.classList.toggle('muted', muted);
-    this.hudMuteBtn.textContent = label;
+    iconOnly(this.hudMuteBtn, muted ? 'mute' : 'audio', label);
   }
 
   announceAimModeSwitch(): void {
@@ -1150,7 +1150,7 @@ export class UIManager {
         s,
         s.player.x,
         s.player.y - 34,
-        isMouse ? 'MANUAL AIM · +18% DMG +10% CRIT' : 'AUTO-AIM FCS',
+        isMouse ? '+18% DMG · +10% CRIT' : 'AUTO',
         isMouse ? '#fbbf24' : '#38e8ff',
         1.08,
         36
@@ -1159,9 +1159,15 @@ export class UIManager {
   }
 
   syncControlButtons(): void {
-    this.hudAimBtn.textContent = this.input.aimMode === 'auto' ? 'FCS:AUTO' : 'AIM:MOUSE +18%';
-    this.hudAimBtn.classList.toggle('active', this.input.aimMode === 'mouse');
-    this.hudAutoFireBtn.textContent = this.input.autoFire ? 'FIRE:AUTO' : 'FIRE:HOLD';
+    const auto = this.input.aimMode === 'auto';
+    const vi = this.lang === 'vi';
+    iconOnly(this.hudAimBtn, auto ? 'target' : 'mouse', auto
+      ? (vi ? 'Tự ngắm · Tab' : 'Auto aim · Tab')
+      : (vi ? 'Ngắm chuột +18% · Tab' : 'Mouse aim +18% · Tab'));
+    this.hudAimBtn.removeAttribute('title');
+    this.hudAimBtn.classList.toggle('active', !auto);
+    iconOnly(this.hudAutoFireBtn, 'burst', vi ? 'Tự bắn' : 'Auto fire');
+    this.hudAutoFireBtn.setAttribute('aria-pressed', String(this.input.autoFire));
     this.hudAutoFireBtn.classList.toggle('active', this.input.autoFire);
   }
 
@@ -1174,10 +1180,11 @@ export class UIManager {
 
   private syncQualityButtons(): void {
     const q = this.scene.getQuality();
-    const shortTag = q === 'high' ? 'HIGH' : q === 'medium' ? 'MED' : 'LOW';
-    const label = `GFX:${shortTag}`;
-    this.gfxQuickBtn.textContent = label;
-    this.hudQualityBtn.textContent = label;
+    const label = this.lang === 'vi'
+      ? 'Đồ họa · ' + ({ low: 'Thấp', medium: 'Vừa', high: 'Cao' })[q]
+      : 'Graphics · ' + q;
+    iconOnly(this.gfxQuickBtn, q, label);
+    iconOnly(this.hudQualityBtn, q, label);
     this.gfxQuickBtn.classList.toggle('quality-med', q === 'medium');
     this.gfxQuickBtn.classList.toggle('quality-low', q === 'low');
     this.hudQualityBtn.classList.toggle('active', q === 'high');
@@ -1215,8 +1222,8 @@ export class UIManager {
     }, 400);
   }
 
-  private showCoachTip(msg: string): void {
-    this.coachTipBanner.textContent = msg;
+  private showCoachTip(icon: UiIconId, msg: string, key?: string): void {
+    setIconText(this.coachTipBanner, icon, this.input.isMobile || !key ? msg : msg + ' · ' + key);
     this.coachTipBanner.classList.remove('hidden');
     if (this.coachTipTimer !== null) {
       window.clearTimeout(this.coachTipTimer);
@@ -1231,8 +1238,9 @@ export class UIManager {
     const gpu = this.scene.getGpuInfo();
     const showBoost = !this.input.isMobile && (gpu.isIntegrated || gpu.tierClass === 'software');
     this.gpuQuickBtn.classList.toggle('hidden', !showBoost);
-    this.gpuQuickBtn.textContent = this.t.gpuQuickLabel;
+    iconOnly(this.gpuQuickBtn, 'warn', this.t.gpuQuickLabel);
     this.pauseGpuHelpBtn.classList.toggle('hidden', !showBoost);
+    iconOnly(this.pauseGpuHelpBtn, 'warn', this.t.gpuBoostBtn);
 
     const roleDesc =
       gpu.tierClass === 'discrete'
@@ -1241,6 +1249,7 @@ export class UIManager {
           ? this.t.pauseGpuSoftware
           : this.t.pauseGpuIntegrated;
     this.pauseGpuInfo.textContent = `${this.t.pauseGpuPrefix}: ${gpu.shortLabel} · ${roleDesc}`;
+    describe(this.pauseQualityBtn, this.hudQualityBtn.getAttribute('aria-label') + ' · ' + gpu.shortLabel);
     this.pauseGpuInfo.classList.toggle('is-igpu', gpu.isIntegrated || gpu.tierClass === 'software');
 
     this.gpuModalTitle.textContent =
@@ -1274,7 +1283,8 @@ export class UIManager {
 
   applyLanguage(): void {
     const strings = this.t;
-    this.langToggleBtn.textContent = this.lang === 'vi' ? 'LOC:VI' : 'LOC:EN';
+    this.langToggleBtn.textContent = this.lang.toUpperCase();
+    describe(this.langToggleBtn, this.lang === 'vi' ? 'English' : 'Tiếng Việt');
     this.lastIntroBossId = -1;
     this.lastRenderedWaveBanner = -1;
     this.lastRaidHudKey = '';
@@ -1282,8 +1292,10 @@ export class UIManager {
     this.lastRoomDoorsKey = '';
     this.lastMutationHudKey = '';
     this.lastSkillWidgetKey = '';
-    this.thermalPurgeBtn.textContent = strings.thermalPurgeReady;
-    this.chronoHudBtn.textContent = strings.chronoReadyBtn;
+    setIconText(this.thermalPurgeBtn, 'snow', 'R');
+    describe(this.thermalPurgeBtn, strings.thermalPurgeReady);
+    setIconText(this.chronoHudBtn, 'time', 'F');
+    describe(this.chronoHudBtn, strings.chronoReadyBtn);
     this.quickDraftKicker.textContent = strings.quickDraftKicker;
     this.quickDraftTitle.textContent = strings.quickDraftTitle;
     this.roomSelectKicker.textContent = strings.roomSelectKicker;
@@ -1300,6 +1312,10 @@ export class UIManager {
       }
     });
 
+    localizeIcons(this.lang === 'vi');
+    this.syncAudioButtons();
+    this.syncControlButtons();
+    this.syncQualityButtons();
     document.querySelectorAll<HTMLInputElement>('[data-lang-placeholder]').forEach((el) => {
       const key = el.dataset.langPlaceholder as keyof LanguageStrings | undefined;
       if (key && strings[key]) {
@@ -1324,7 +1340,8 @@ export class UIManager {
 
   private onPhaseChanged(phase: GameState['phase']): void {
     this.mainMenu.classList.toggle('hidden', phase !== 'MENU');
-    this.hudLayer.classList.toggle('hidden', phase === 'MENU' || phase === 'GAMEOVER');
+    this.hudLayer.classList.toggle('hidden', phase !== 'PLAYING');
+    this.floatingLayer.classList.toggle('hidden', phase !== 'PLAYING');
     this.globalTopBar.classList.toggle(
       'hidden',
       phase === 'PLAYING' ||
@@ -1530,7 +1547,7 @@ export class UIManager {
           : `EQUIP MODULES (${loadout.inventory.length})`;
       setIconText(this.storeGoGarageBtn, 'arrowRight', goGarageText, true, 'ui-svg-icon ui-arrow-inline');
     } else {
-      this.shopTitle.textContent = strings.inventoryTitle;
+      this.shopTitle.textContent = this.lang === 'vi' ? 'Xưởng' : 'Garage';
     }
 
     this.shopMoneyVal.textContent = `${state.money}`;
@@ -1542,10 +1559,12 @@ export class UIManager {
       const armedPrim = countMountedPrimaryWeapons(state);
       const hasSkill = loadout.slots.skill_1 !== null ? 1 : 0;
       const heatRate = computePlayerCoolingRate(state);
-      this.shopSelectionBar.textContent =
-        this.lang === 'vi'
-          ? `SÚNG ${armedPrim}/5 · SKILL ${hasSkill}/1 · TẢN NHIỆT ${heatRate.toFixed(0)}/s`
-          : `GUNS ${armedPrim}/5 · SKILL ${hasSkill}/1 · COOL ${heatRate.toFixed(0)}/s`;
+      this.shopSelectionBar.replaceChildren(
+        createUiIcon('twin'), `${armedPrim}/5`,
+        createUiIcon('diamond'), `${hasSkill}/1`,
+        createUiIcon('snow'), `${heatRate.toFixed(0)}/s`
+      );
+      this.shopSelectionBar.title = this.lang === 'vi' ? 'Trang bị · Kỹ năng · Tản nhiệt' : 'Modules · Skill · Cooling';
       this.shopSelectionBar.className = 'shop-selection-bar ok';
     }
 
@@ -2260,8 +2279,8 @@ export class UIManager {
 
     if (inv.length === 0) {
       const empty = document.createElement('div');
-      empty.className = 'armory-card-desc';
-      empty.textContent = strings.slotEmptyHint;
+      empty.className = 'empty-bay';
+      iconOnly(empty, 'storage', this.lang === 'vi' ? 'Kho trống' : 'Empty inventory');
       this.garageArmoryList.appendChild(empty);
       return;
     }
@@ -2302,16 +2321,16 @@ export class UIManager {
         const pEntry = entry as PrimaryWeaponCatalogEntry;
         if (pEntry.coolingBonus) {
           const redPct = Math.round(((pEntry.heatReductionPct ?? 0.22) + (item.tier - 1) * 0.08) * 100);
-          statChip.textContent = `+${pEntry.coolingBonus}/s · -${redPct}% HEAT`;
+          statChip.append(createUiIcon('snow'), `+${pEntry.coolingBonus}/s`, createUiIcon('heat'), `-${redPct}%`);
         } else {
           const dmg = Math.round(
             pEntry.baseStats.damage * (item.tier === 3 ? 1.85 : item.tier === 2 ? 1.38 : 1)
           );
-          statChip.textContent = `DMG ${dmg} · HEAT ${pEntry.heatPerShot}`;
+          statChip.append(createUiIcon('spark'), String(dmg), createUiIcon('heat'), String(pEntry.heatPerShot));
         }
       } else {
         const sEntry = entry as SkillWeaponCatalogEntry;
-        statChip.textContent = `SKILL · DMG ${sEntry.baseStats.damage}`;
+        statChip.append(createUiIcon('diamond'), createUiIcon('spark'), String(sEntry.baseStats.damage));
       }
       statsRow.appendChild(statChip);
 
@@ -2321,7 +2340,8 @@ export class UIManager {
       const salvageBtn = document.createElement('button');
       salvageBtn.type = 'button';
       salvageBtn.className = 'btn-unmount';
-      salvageBtn.textContent = `${strings.btnSalvage} +$${salvageVal}`;
+      setIconText(salvageBtn, 'coin', `+${salvageVal}`);
+      describe(salvageBtn, strings.btnSalvage + ' · ' + salvageVal);
       salvageBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.sim.salvageInventoryItem(item.instanceId);
@@ -2361,6 +2381,14 @@ export class UIManager {
 
       const node = document.createElement('div');
       node.className = 'ship-socket';
+      node.setAttribute('role', 'button');
+      node.tabIndex = 0;
+      node.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          node.click();
+        }
+      });
       node.dataset.slotId = slotDef.id;
       node.dataset.slotKind = slotDef.kind;
       if (slotDef.kind === 'skill') node.classList.add('skill-socket', 'core-socket');
@@ -2403,10 +2431,9 @@ export class UIManager {
         node.appendChild(plus);
       }
 
-      const nameEl = document.createElement('div');
-      nameEl.className = 'socket-name';
-      nameEl.textContent = entry ? (this.lang === 'vi' ? entry.nameVi : entry.nameEn) : strings.slotEmpty;
-      node.appendChild(nameEl);
+      const label = entry ? (this.lang === 'vi' ? entry.nameVi : entry.nameEn) : strings.slotEmpty;
+      describe(node, slotDef.shortTag + ' · ' + label);
+      node.setAttribute('aria-pressed', String(node.classList.contains('is-selected')));
 
       this.shipDropStage.appendChild(node);
     }
@@ -2427,6 +2454,26 @@ export class UIManager {
       el.style.left = `${localX}px`;
       el.style.top = `${localY}px`;
     }
+  }
+
+  private statBox(label: string, value: string): HTMLElement {
+    const icons: Record<string, UiIconId> = {
+      'HULL HP': 'heart', 'REGEN/S': 'plus', ENERGY: 'bolt', COOLING: 'snow',
+      'MAX HEAT': 'heat', 'HEAT SCALE': 'tide', THRUST: 'dash', 'PICKUP RNG': 'coin',
+      DAMAGE: 'spark', COOLDOWN: 'time', VOLLEY: 'spread', PIERCE: 'pierce',
+      'HEAT/SHOT': 'heat', GUIDANCE: 'target', RADIUS: 'nova', 'ENERGY COST': 'bolt',
+    };
+    const box = document.createElement('div');
+    box.className = 'inspector-stat-box';
+    const glyph = document.createElement('span');
+    glyph.className = 'inspector-stat-lbl';
+    glyph.append(createUiIcon(icons[label] ?? 'hex'));
+    const number = document.createElement('span');
+    number.className = 'inspector-stat-val';
+    number.textContent = value;
+    box.append(glyph, number);
+    describe(box, label + ' · ' + value);
+    return box;
   }
 
   private appendCoreMatrixTelemetry(state: GameState): void {
@@ -2466,18 +2513,7 @@ export class UIManager {
       ['THRUST', `${p.speed.toFixed(2)}`],
       ['PICKUP RNG', `${p.pickupRange}`],
     ];
-    for (const [lbl, val] of corePairs) {
-      const box = document.createElement('div');
-      box.className = 'inspector-stat-box';
-      const lblEl = document.createElement('div');
-      lblEl.className = 'inspector-stat-lbl';
-      lblEl.textContent = lbl;
-      const valEl = document.createElement('div');
-      valEl.className = 'inspector-stat-val';
-      valEl.textContent = val;
-      box.append(lblEl, valEl);
-      stats.appendChild(box);
-    }
+    for (const [lbl, val] of corePairs) stats.append(this.statBox(lbl, val));
 
     this.garageInspector.append(head, desc, stats);
 
@@ -2554,7 +2590,8 @@ export class UIManager {
     );
     const boundPill = document.createElement('span');
     boundPill.className = 'inspector-bound-pill';
-    boundPill.textContent = `${entry.manufacturer} · ${strings.weaponBoundBadge}`;
+    boundPill.textContent = entry.manufacturer;
+    boundPill.title = strings.weaponBoundBadge;
     head.append(wTitle, boundPill);
     this.garageInspector.appendChild(head);
 
@@ -2581,16 +2618,7 @@ export class UIManager {
         ['HEAT/SHOT', heatLabel],
         ['GUIDANCE', st.homing ? 'HOMING' : 'DIRECT'],
       ] as const) {
-        const box = document.createElement('div');
-        box.className = 'inspector-stat-box';
-        const lblEl = document.createElement('div');
-        lblEl.className = 'inspector-stat-lbl';
-        lblEl.textContent = lbl;
-        const valEl = document.createElement('div');
-        valEl.className = 'inspector-stat-val';
-        valEl.textContent = val;
-        box.append(lblEl, valEl);
-        statsGrid.appendChild(box);
+        statsGrid.append(this.statBox(lbl, val));
       }
     } else {
       const st = computeMountedSkillStats(mounted);
@@ -2600,10 +2628,7 @@ export class UIManager {
         ['RADIUS', `${st.radius}px`],
         ['ENERGY COST', `${st.energyCost}`],
       ] as const) {
-        const box = document.createElement('div');
-        box.className = 'inspector-stat-box';
-        box.innerHTML = `<div class="inspector-stat-lbl">${lbl}</div><div class="inspector-stat-val">${val}</div>`;
-        statsGrid.appendChild(box);
+        statsGrid.append(this.statBox(lbl, val));
       }
     }
     this.garageInspector.appendChild(statsGrid);
@@ -2636,10 +2661,12 @@ export class UIManager {
         pip.className = i < curLvl ? 'upgrade-pip filled' : 'upgrade-pip';
         pips.appendChild(pip);
       }
-      info.append(name, sub, pips);
+      row.title = name.textContent;
+      info.append(sub, pips);
 
       const upBtn = document.createElement('button');
       upBtn.type = 'button';
+      describe(upBtn, name.textContent + ' · ' + sub.textContent);
       upBtn.className = 'armory-action-btn';
       upBtn.textContent = maxed ? strings.maxed : `$${cost}`;
       upBtn.disabled = maxed || state.money < cost;
@@ -2665,7 +2692,7 @@ export class UIManager {
     unequipBtn.type = 'button';
     unequipBtn.className = 'armory-action-btn';
     unequipBtn.disabled = minPrimaryLocked;
-    unequipBtn.textContent = strings.btnUnequip;
+    iconOnly(unequipBtn, 'storage', strings.btnUnequip);
     unequipBtn.addEventListener('click', () => {
       this.sim.unequipToInventory(sel);
       this.renderShop();
@@ -2675,7 +2702,8 @@ export class UIManager {
     unmountBtn.type = 'button';
     unmountBtn.className = 'btn-unmount';
     unmountBtn.disabled = minPrimaryLocked;
-    unmountBtn.textContent = `${strings.btnSalvage} +$${salvage}`;
+    setIconText(unmountBtn, 'coin', `+${salvage}`);
+    describe(unmountBtn, strings.btnSalvage + ' · ' + salvage);
     unmountBtn.addEventListener('click', () => {
       this.sim.unmountWeapon(sel);
       this.renderShop();
@@ -2691,15 +2719,19 @@ export class UIManager {
   private renderPause(): void {
     const s = this.sim.state;
     const strings = this.t;
-    this.pauseStats.textContent = `WAVE ${s.wave}  ·  SCORE ${s.score}  ·  $${s.money}`;
-    this.pauseSoundBtn.textContent = this.sound.isMuted() ? strings.soundOff : strings.soundOn;
-    this.pauseAimBtn.textContent = this.input.aimMode === 'auto' ? strings.aimAuto : strings.aimMouse;
-    this.pauseAutoFireBtn.textContent = this.input.autoFire ? strings.autoFireOn : strings.autoFireOff;
-
+    this.pauseStats.replaceChildren(
+      createUiIcon('tide'), String(s.wave), createUiIcon('star'), String(s.score),
+      createUiIcon('coin'), String(s.money)
+    );
+    const muted = this.sound.isMuted();
+    const auto = this.input.aimMode === 'auto';
+    iconOnly(this.pauseSoundBtn, muted ? 'mute' : 'audio', muted ? strings.soundOff : strings.soundOn);
+    iconOnly(this.pauseAimBtn, auto ? 'target' : 'mouse', auto ? strings.aimAuto : strings.aimMouse);
+    iconOnly(this.pauseAutoFireBtn, 'burst', this.input.autoFire ? strings.autoFireOn : strings.autoFireOff);
+    this.pauseAutoFireBtn.setAttribute('aria-pressed', String(this.input.autoFire));
     const q = this.scene.getQuality();
-    const qText =
-      q === 'high' ? strings.qualityHigh : q === 'medium' ? strings.qualityMedium : strings.qualityLow;
-    this.pauseQualityBtn.textContent = `${strings.graphicsLabel}: ${qText}`;
+    const qText = q === 'high' ? strings.qualityHigh : q === 'medium' ? strings.qualityMedium : strings.qualityLow;
+    iconOnly(this.pauseQualityBtn, q, strings.graphicsLabel + ' · ' + qText);
     this.syncGpuAdvisorUi();
   }
 
@@ -3020,7 +3052,7 @@ export class UIManager {
     const hullRow = document.createElement('div');
     hullRow.className = 'go-loadout-hull';
     const thumb = document.createElement('img');
-    thumb.className = `lb-ship-thumb${build.hullId === 'sniper' ? ' mirrored' : ''}`;
+    thumb.className = 'lb-ship-thumb';
     thumb.src = hullDef.iconUrl;
     thumb.alt = '';
 
@@ -3266,7 +3298,7 @@ export class UIManager {
       const pilotRow = document.createElement('div');
       pilotRow.className = 'lb-podium-pilot-row';
       const thumb = document.createElement('img');
-      thumb.className = `lb-podium-thumb${entry.hullId === 'sniper' ? ' mirrored' : ''}${hullDef ? '' : ' no-hull'}`;
+      thumb.className = `lb-podium-thumb${hullDef ? '' : ' no-hull'}`;
       thumb.src = hullDef ? hullDef.iconUrl : './assets/hulls/hull_interceptor.jpg';
       thumb.alt = '';
 
@@ -3472,7 +3504,7 @@ export class UIManager {
       const thumbWrap = document.createElement('div');
       thumbWrap.className = `lb-row-thumb-wrap${hullDef ? '' : ' no-hull'}`;
       const thumb = document.createElement('img');
-      thumb.className = `lb-ship-thumb${entry.hullId === 'sniper' ? ' mirrored' : ''}`;
+      thumb.className = 'lb-ship-thumb';
       thumb.src = hullDef ? hullDef.iconUrl : './assets/hulls/hull_interceptor.jpg';
       thumb.alt = '';
       thumbWrap.appendChild(thumb);
@@ -3746,13 +3778,13 @@ export class UIManager {
     if (!state.onboarding.active && state.phase === 'PLAYING' && state.pacingTransition.kind === 'none') {
       if (!this.shownOverheatCoach && p.isOverloaded) {
         this.shownOverheatCoach = true;
-        this.showCoachTip(this.t.coachOverheatTip);
+        this.showCoachTip('snow', this.t.coachOverheatTip, 'R');
       } else if (!this.shownChronoCoach && p.chronoCharge >= 100 && p.chronoActiveMs <= 0) {
         this.shownChronoCoach = true;
-        this.showCoachTip(this.t.coachChronoTip);
+        this.showCoachTip('time', this.t.coachChronoTip, 'F');
       } else if (!this.shownInvCoach && p.loadout.inventory.length > 0) {
         this.shownInvCoach = true;
-        this.showCoachTip(this.t.coachInventoryTip);
+        this.showCoachTip('storage', this.t.coachInventoryTip, 'G');
       }
     }
 
@@ -3818,7 +3850,8 @@ export class UIManager {
         : gpuInfo.tierClass === 'software'
           ? 'CPU'
           : 'iGPU';
-    this.fpsBadge.textContent = `${fps} FPS · ${qTag} · ${gpuShort}`;
+    this.fpsBadge.textContent = `${fps}`;
+    this.fpsBadge.title = `FPS · ${qTag} · ${gpuShort}`;
     this.updateOverwatchHud(state, frameDtSec);
 
     if (state.phase === 'PLAYING' && hpPct > 0 && hpPct <= 25) {
@@ -3974,14 +4007,14 @@ export class UIManager {
     // Active energy shield pip
     if (p.shieldActive) {
       const rem = Math.max(0, (p.shieldDurationMs - (state.simTimeMs - p.shieldStartMs)) / 1000);
-      this.shieldBadge.className = 'shield-badge active';
-      this.shieldStatusText.textContent = `${this.t.shieldActive} ${rem.toFixed(1)}s`;
+      this.shieldBadge.className = 'shield-badge ow-shield-tile active';
+      this.shieldStatusText.textContent = `${rem.toFixed(1)}s`;
     } else if (p.shieldCooldownMs > 0) {
-      this.shieldBadge.className = 'shield-badge cooldown';
-      this.shieldStatusText.textContent = `${this.t.shieldCd} ${Math.ceil(p.shieldCooldownMs / 1000)}s`;
+      this.shieldBadge.className = 'shield-badge ow-shield-tile cooldown';
+      this.shieldStatusText.textContent = `${Math.ceil(p.shieldCooldownMs / 1000)}s`;
     } else {
-      this.shieldBadge.className = 'shield-badge ready';
-      this.shieldStatusText.textContent = this.t.shieldReady;
+      this.shieldBadge.className = 'shield-badge ow-shield-tile ready';
+      this.shieldStatusText.textContent = '';
     }
 
     // Dorsal active-skill widget (stays hidden until you actually mount a Skill Pod)
@@ -4053,9 +4086,9 @@ export class UIManager {
         const e = WEAPON_CATALOG[m.weaponId];
         const tag = document.createElement('span');
         tag.className = 'weapon-tag ui-inline-flex';
+        describe(tag, s.shortTag + ' · ' + (this.lang === 'vi' ? e.nameVi : e.nameEn));
         tag.append(
           this.createItemImg(e.iconUrl, 'item-icon-sm'),
-          document.createTextNode(`${s.shortTag} `),
           createTierStarsEl(m.tier, `tier-${m.tier}`)
         );
         this.weaponBadges.appendChild(tag);
@@ -4100,13 +4133,13 @@ export class UIManager {
       this.comboRankText.style.color = state.combo.color;
       this.comboCalloutText.textContent = this.getComboTag(state.combo.rank);
       this.comboBankedText.textContent = `+${state.combo.scoreBanked.toLocaleString()} PTS`;
-      this.comboHitsText.textContent = `${state.combo.kills} HITS`;
+      this.comboHitsText.textContent = `×${state.combo.kills}`;
       const timerRatio = Math.max(0, state.combo.timerMs / COMBO_WINDOW_MS);
       this.comboTimerFill.style.width = `${timerRatio * 100}%`;
       this.comboTimerFill.style.background = state.combo.color;
       this.comboHud.classList.toggle('urgent', timerRatio < 0.28);
       this.comboMultText.textContent =
-        state.combo.multiplier > 1 ? `x${state.combo.multiplier} SCORE` : '';
+        state.combo.multiplier > 1 ? `×${state.combo.multiplier}` : '';
       this.renderComboProgressDots(state.combo.kills);
     } else {
       this.comboHud.classList.add('hidden');
@@ -4120,7 +4153,7 @@ export class UIManager {
       this.comboEndBanner.style.borderColor = b.color;
       this.comboEndRank.textContent = b.rank;
       this.comboEndRank.style.color = b.color;
-      this.comboEndDetails.textContent = `${b.kills} HITS  ·  +${b.score.toLocaleString()} PTS`;
+      this.comboEndDetails.textContent = `×${b.kills}  ·  +${b.score.toLocaleString()}`;
       this.comboEndBanner.style.opacity = String(Math.min(1, b.timerMs / 400));
     } else {
       this.comboEndBanner.classList.add('hidden');
@@ -4552,7 +4585,14 @@ export class UIManager {
           this.floatingLayer.appendChild(el);
         }
         el.className = ft.isCrit || ft.text.endsWith('!') ? 'floating-dmg crit' : 'floating-dmg';
-        el.textContent = ft.text;
+        if (ft.text.startsWith('GRAZE!')) {
+          el.replaceChildren(createUiIcon('time'), '+');
+          if (ft.text.includes('+EN')) el.append(createUiIcon('bolt'));
+        } else if (ft.text === 'PARRY!') {
+          el.replaceChildren(createUiIcon('shield'), createUiIcon('arrowRight'));
+        } else {
+          el.textContent = ft.text;
+        }
         el.style.color = ft.color;
         this.floatingEls.set(ft.id, el);
       }
@@ -4921,7 +4961,7 @@ export class UIManager {
 
     this.radarRadiusLabel.textContent = ring.bossLocked
       ? this.t.stormBossLock
-      : `${Math.round(ring.radius)}m · ${this.lang === 'vi' ? state.sectorMap.nameVi : state.sectorMap.nameEn}`;
+      : `${Math.round(ring.radius)}m`;
   }
 
   private ensureOffscreenMarkerPool(): void {
@@ -5055,42 +5095,30 @@ export class UIManager {
     if (key === this.lastOnboardingKey) return;
     this.lastOnboardingKey = key;
 
-    this.onboardingStepBadge.textContent = `${this.t.onbBadgePrefix} · ${step}/3`;
-    this.onboardingChecklist.textContent = '';
+    setIconText(this.onboardingStepBadge, 'learn', `${step}/3`);
+    this.onboardingChecklist.replaceChildren();
 
-    const addTaskRow = (label: string, done: boolean) => {
+    const task = (icon: UiIconId, label: string, done: boolean) => {
       const row = document.createElement('div');
       row.className = `onb-task-row${done ? ' done' : ''}`;
-      const box = document.createElement('span');
-      box.className = 'onb-task-box';
-      if (done) {
-        box.appendChild(createUiIcon('check', 'ui-svg-icon'));
-      } else {
-        box.textContent = '-';
-      }
-      const txt = document.createElement('span');
-      txt.textContent = label;
-      row.append(box, txt);
-      this.onboardingChecklist.appendChild(row);
+      row.append(createUiIcon(done ? 'check' : icon), label);
+      this.onboardingChecklist.append(row);
     };
-
+    const t = this.t;
     if (step === 1) {
-      this.onboardingTitle.textContent = this.t.onbStep1Title;
-      this.onboardingDesc.textContent = isMob ? this.t.onbStep1DescMobile : this.t.onbStep1Desc;
-      addTaskRow(this.t.onbStep1MoveTask, o.movedDist >= 85);
-      addTaskRow(this.t.onbStep1DashTask, o.dashed);
+      this.onboardingTitle.textContent = t.onbStep1Title;
+      this.onboardingDesc.textContent = isMob ? t.onbStep1DescMobile : t.onbStep1Desc;
+      task('route', isMob ? t.onbStep1MoveTask : 'WASD', o.movedDist >= 85);
+      task('dash', isMob ? t.onbStep1DashTask : 'Shift', o.dashed);
     } else if (step === 2) {
-      this.onboardingTitle.textContent = this.t.onbStep2Title;
-      this.onboardingDesc.textContent = isMob ? this.t.onbStep2DescMobile : this.t.onbStep2Desc;
-      addTaskRow(
-        `${this.t.onbStep2KillTask} (${Math.min(o.targetsTotal, o.targetsKilled)}/${o.targetsTotal})`,
-        o.targetsKilled >= o.targetsTotal
-      );
-      addTaskRow(this.t.onbStep2VentTask, o.vented);
+      this.onboardingTitle.textContent = t.onbStep2Title;
+      this.onboardingDesc.textContent = isMob ? t.onbStep2DescMobile : t.onbStep2Desc;
+      task('target', `${Math.min(o.targetsTotal, o.targetsKilled)}/${o.targetsTotal}`, o.targetsKilled >= o.targetsTotal);
+      task('snow', isMob ? t.onbStep2VentTask : 'R', o.vented);
     } else {
-      this.onboardingTitle.textContent = o.lootCollected ? this.t.onbCompleteMsg : this.t.onbStep3Title;
-      this.onboardingDesc.textContent = this.t.onbStep3Desc;
-      addTaskRow(this.t.onbStep3LootTask, o.lootCollected);
+      this.onboardingTitle.textContent = o.lootCollected ? t.onbCompleteMsg : t.onbStep3Title;
+      this.onboardingDesc.textContent = t.onbStep3Desc;
+      task('coin', t.onbStep3LootTask, o.lootCollected);
     }
   }
 
@@ -5182,7 +5210,9 @@ export class UIManager {
       pill.className = `mut-arch-pill${cnt >= 4 ? ' tier4' : cnt >= 2 ? ' tier2' : ''}`;
       pill.style.setProperty('--mut-accent', def.accent);
       pill.title = this.lang === 'vi' ? `${def.nameVi}: ${def.tier2Vi}` : `${def.nameEn}: ${def.tier2En}`;
-      pill.textContent = `${arch.toUpperCase()} ${cnt}`;
+      const symbol = { vortex: 'nova', solar: 'heat', swarm: 'spread', chrono: 'time' } as const;
+      setIconText(pill, symbol[arch], String(cnt));
+      describe(pill, pill.title);
       this.hudMutationStrip.appendChild(pill);
     }
 
@@ -5193,7 +5223,15 @@ export class UIManager {
       const chip = document.createElement('span');
       chip.className = 'mut-chip';
       const title = this.lang === 'vi' ? def.nameVi : def.nameEn;
-      chip.textContent = stacks > 1 ? `${title} x${stacks}` : title;
+      const symbols: Record<string, UiIconId> = {
+        singularity: 'nova', vortex: 'restart', blades: 'spark', nova: 'nova', parry: 'shield',
+        shrapnel: 'spread', comet: 'dash', explosion: 'star', barrel: 'storage', thermal: 'heat',
+        vampiric: 'heart', drone: 'hex', tether: 'twin', missile: 'burst', overclock: 'chip',
+        ricochet: 'route', lightning: 'bolt', chrono: 'time', rail: 'pierce', assassin: 'target', glass: 'diamond',
+      };
+      setIconText(chip, symbols[def.iconKey] ?? 'spark', stacks > 1 ? String(stacks) : '');
+      chip.style.color = def.accent;
+      describe(chip, title + ' · ' + (this.lang === 'vi' ? def.descVi : def.descEn));
       this.hudMutationStrip.appendChild(chip);
     }
   }
@@ -5368,13 +5406,13 @@ export class UIManager {
     });
   }
 
-  private createSpecStatRow(label: string, value: number, accent: string): HTMLElement {
+  private createSpecStatRow(icon: UiIconId, label: string, value: number, accent: string): HTMLElement {
     const row = document.createElement('div');
     row.className = 'spec-stat-row';
 
     const lbl = document.createElement('span');
     lbl.className = 'spec-stat-label';
-    lbl.textContent = label;
+    iconOnly(lbl, icon, label);
 
     const track = document.createElement('div');
     track.className = 'spec-stat-track';
@@ -5410,20 +5448,42 @@ export class UIManager {
     specPassive.className = 'spec-passive-desc';
     specPassive.textContent = this.lang === 'vi' ? activeDef.passiveDescVi : activeDef.passiveDescEn;
 
-    const specStarter = document.createElement('div');
-    specStarter.className = 'spec-starter-tag';
-    specStarter.textContent =
-      this.lang === 'vi' ? 'KHỞI ĐẦU: XUNG QUANG MK.I' : 'STARTER: PULSE BLASTER MK.I';
+    this.hangarSpecCard.tabIndex = 0;
+    describe(this.hangarSpecCard, specRole.textContent + ' · ' + specPassive.textContent);
 
     const specBars = document.createElement('div');
     specBars.className = 'spec-bars';
     specBars.append(
-      this.createSpecStatRow(this.lang === 'vi' ? 'GIÁP' : 'ARMOR', activeDef.statArmor, activeDef.accent),
-      this.createSpecStatRow(this.lang === 'vi' ? 'TỐC ĐỘ' : 'SPEED', activeDef.statSpeed, activeDef.accent),
-      this.createSpecStatRow(this.lang === 'vi' ? 'KỸ THUẬT' : 'TECH', activeDef.statTech, activeDef.accent)
+      this.createSpecStatRow('shield', this.lang === 'vi' ? 'GIÁP' : 'ARMOR', activeDef.statArmor, activeDef.accent),
+      this.createSpecStatRow('dash', this.lang === 'vi' ? 'TỐC ĐỘ' : 'SPEED', activeDef.statSpeed, activeDef.accent),
+      this.createSpecStatRow('chip', this.lang === 'vi' ? 'KỸ THUẬT' : 'TECH', activeDef.statTech, activeDef.accent)
     );
 
-    this.hangarSpecCard.append(specRole, specName, specPassive, specStarter, specBars);
+    this.hangarSpecCard.append(specName, specBars);
+
+    const rack = document.getElementById('starterRack')!;
+    rack.setAttribute('aria-label', this.lang === 'vi' ? 'Vũ khí khởi đầu' : 'Starting weapon');
+    rack.replaceChildren();
+    for (const id of STARTER_WEAPONS) {
+      const def = WEAPON_CATALOG[id];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.starter = id;
+      button.style.setProperty('--glow', def.accent);
+      button.setAttribute('aria-pressed', String(this.sim.starterWeapon === id));
+      const title = this.lang === 'vi' ? def.nameVi : def.nameEn;
+      describe(button, id === 'pulse_blaster' ? title : title + ' · ' + (this.lang === 'vi' ? def.descVi : def.descEn));
+      button.append(this.createItemImg(def.iconUrl, 'starter-icon'));
+      button.addEventListener('click', () => {
+        this.sim.selectStarterWeapon(id);
+        for (const choice of rack.querySelectorAll<HTMLElement>('[data-starter]')) {
+          choice.setAttribute('aria-pressed', String(choice.dataset.starter === this.sim.starterWeapon));
+        }
+        this.sound.unlock();
+        this.sound.playUiClick(570 + STARTER_WEAPONS.indexOf(id) * 88);
+      });
+      rack.append(button);
+    }
 
     this.hullSelectorGrid.textContent = '';
     for (const id of HULL_CLASS_ORDER) {
@@ -5439,37 +5499,23 @@ export class UIManager {
       const artWrap = document.createElement('div');
       artWrap.className = 'hull-art-wrap';
       const art = document.createElement('img');
-      art.className = `hull-card-art${id === 'sniper' ? ' mirrored' : ''}`;
+      art.className = 'hull-card-art';
       art.src = def.iconUrl.startsWith('/') ? `.${def.iconUrl}` : def.iconUrl;
       art.alt = '';
       artWrap.appendChild(art);
 
-      const top = document.createElement('div');
-      top.className = 'hull-card-top';
-
-      const name = document.createElement('span');
-      name.className = 'hull-card-name';
-      name.textContent = this.lang === 'vi' ? def.nameVi : def.nameEn;
-
-      const tag = document.createElement('span');
-      tag.className = 'hull-card-tag';
-      tag.textContent = this.lang === 'vi' ? def.roleVi : def.roleEn;
-
-      top.append(name, tag);
-
+      const name = this.lang === 'vi' ? def.nameVi : def.nameEn;
+      const passive = this.lang === 'vi' ? def.passiveDescVi : def.passiveDescEn;
+      describe(card, name + ' · ' + passive + (unlocked ? '' : ' · ' + def.unlockCostShards + ' ' + this.t.shardsLabel));
+      card.setAttribute('aria-pressed', String(selected));
       const footer = document.createElement('div');
       footer.className = 'hull-card-cost';
       if (!unlocked) {
-        footer.appendChild(createUiIcon('lock', 'ui-svg-icon'));
-        footer.appendChild(document.createTextNode(` ${def.unlockCostShards} SHARDS`));
+        footer.append(createUiIcon('lock'), String(def.unlockCostShards), createUiIcon('diamond'));
       } else if (selected) {
-        footer.appendChild(createUiIcon('check', 'ui-svg-icon'));
-        footer.appendChild(document.createTextNode(this.lang === 'vi' ? ' ĐANG CHỌN' : ' SELECTED'));
-      } else {
-        footer.textContent = this.lang === 'vi' ? 'SẴN SÀNG' : 'READY';
+        footer.append(createUiIcon('check'));
       }
-
-      card.append(artWrap, top, footer);
+      card.append(artWrap, footer);
       card.addEventListener('click', () => {
         this.sound.unlock();
         if (unlocked) {
@@ -5506,7 +5552,7 @@ export class UIManager {
       const artWrap = document.createElement('div');
       artWrap.className = 'hull-art-wrap compact';
       const art = document.createElement('img');
-      art.className = `hull-card-art${id === 'sniper' ? ' mirrored' : ''}`;
+      art.className = 'hull-card-art';
       art.src = def.iconUrl.startsWith('/') ? `.${def.iconUrl}` : def.iconUrl;
       art.alt = '';
       artWrap.appendChild(art);

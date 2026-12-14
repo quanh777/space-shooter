@@ -26,6 +26,10 @@ export type BlenderModelId =
   | 'wpn_scatter_cannon'
   | 'wpn_rail_sniper'
   | 'wpn_homing_pod'
+  | 'wpn_arc_weaver'
+  | 'wpn_sun_crescent'
+  | 'wpn_frost_nova'
+  | 'wpn_void_bloom'
   | 'wpn_thermal_sink'
   | 'wpn_skill_salvo'
   | 'wpn_skill_beam'
@@ -73,6 +77,10 @@ export const BLENDER_MODEL_URLS: Record<BlenderModelId, string> = {
   wpn_scatter_cannon: './assets/models/wpn_scatter_cannon.glb',
   wpn_rail_sniper: './assets/models/wpn_rail_sniper.glb',
   wpn_homing_pod: './assets/models/wpn_homing_pod.glb',
+  wpn_arc_weaver: './assets/models/wpn_arc_weaver.glb',
+  wpn_sun_crescent: './assets/models/wpn_sun_crescent.glb',
+  wpn_frost_nova: './assets/models/wpn_frost_nova.glb',
+  wpn_void_bloom: './assets/models/wpn_void_bloom.glb',
   wpn_thermal_sink: './assets/models/wpn_thermal_sink.glb',
   wpn_skill_salvo: './assets/models/wpn_skill_salvo.glb',
   wpn_skill_beam: './assets/models/wpn_skill_beam.glb',
@@ -108,6 +116,7 @@ export function applyStageVisibility(
 }
 
 export interface PlayerChassisBuckets {
+  hullVariants?: Partial<Record<GameState['player']['hullId'], THREE.Object3D[]>>;
   stockHullShell: THREE.Object3D[];
   stockNose: THREE.Object3D[];
   stockWingInL: THREE.Object3D[];
@@ -147,39 +156,22 @@ export interface FactionLiveryPalette {
   glowIntensity: number;
 }
 
+function shellLivery(primary: number, secondary: number, accent: number, glowHex: number): FactionLiveryPalette {
+  return {
+    primary: { colorHex: primary, metalness: 0.19, roughness: 0.27 },
+    secondary: { colorHex: secondary, metalness: 0.35, roughness: 0.26 },
+    accent: { colorHex: accent, metalness: 0.28, roughness: 0.25 },
+    frame: { colorHex: 0x151333, metalness: 0.46, roughness: 0.28 },
+    glowHex,
+    glowIntensity: 2.1,
+  };
+}
+
 export const FACTION_LIVERY_PALETTES: Record<ManufacturerId, FactionLiveryPalette> = {
-  NOVACORP: {
-    primary: { colorHex: 0xdde7f7, metalness: 0.22, roughness: 0.22 },
-    secondary: { colorHex: 0x182438, metalness: 0.45, roughness: 0.30 },
-    accent: { colorHex: 0xfa700f, metalness: 0.28, roughness: 0.22 },
-    frame: { colorHex: 0x283040, metalness: 0.86, roughness: 0.32 },
-    glowHex: 0x38e8ff,
-    glowIntensity: 3.8,
-  },
-  IRONFORGE: {
-    primary: { colorHex: 0x48505c, metalness: 0.62, roughness: 0.30 },
-    secondary: { colorHex: 0x232730, metalness: 0.68, roughness: 0.34 },
-    accent: { colorHex: 0xf58f1a, metalness: 0.38, roughness: 0.24 },
-    frame: { colorHex: 0x191c22, metalness: 0.88, roughness: 0.30 },
-    glowHex: 0xff9424,
-    glowIntensity: 4.0,
-  },
-  AETHER: {
-    primary: { colorHex: 0xedf0e6, metalness: 0.20, roughness: 0.18 },
-    secondary: { colorHex: 0x1e3d7a, metalness: 0.48, roughness: 0.24 },
-    accent: { colorHex: 0xe6b33d, metalness: 0.88, roughness: 0.18 },
-    frame: { colorHex: 0x334057, metalness: 0.84, roughness: 0.26 },
-    glowHex: 0x94f5ff,
-    glowIntensity: 4.0,
-  },
-  VOIDTECH: {
-    primary: { colorHex: 0x1f1a33, metalness: 0.56, roughness: 0.22 },
-    secondary: { colorHex: 0x0d0a1a, metalness: 0.70, roughness: 0.26 },
-    accent: { colorHex: 0xeb387a, metalness: 0.34, roughness: 0.22 },
-    frame: { colorHex: 0x26213d, metalness: 0.86, roughness: 0.28 },
-    glowHex: 0xc75cff,
-    glowIntensity: 4.2,
-  },
+  NOVACORP: shellLivery(0xf6efda, 0x122947, 0xf36956, 0x51ffde),
+  AETHER: shellLivery(0xabffdb, 0x124155, 0x49bea9, 0x54ffc5),
+  IRONFORGE: shellLivery(0xfc8450, 0x3b172a, 0xffe6b5, 0xffc353),
+  VOIDTECH: shellLivery(0xb99aff, 0x26173d, 0xff83c2, 0xdb9dff),
 };
 
 export function resolveDominantFactionLivery(state: GameState): ManufacturerId {
@@ -246,6 +238,9 @@ export function applyPlayerChassisMorph(
     for (const obj of list) obj.visible = visible;
   };
 
+  for (const [hull, meshes] of Object.entries(buckets.hullVariants ?? {})) {
+    setGroupVis(meshes, hull === state.player.hullId);
+  }
   setGroupVis(buckets.stockHullShell, armorTier === 0);
   setGroupVis(buckets.stockNose, !hasNose);
   setGroupVis(buckets.stockWingInL, !hasL1);
@@ -427,6 +422,7 @@ export function preloadBlenderModels(): void {
 
 function createEmptyChassisBuckets(): PlayerChassisBuckets {
   return {
+    hullVariants: { interceptor: [], carrier: [], juggernaut: [], sniper: [] },
     stockHullShell: [],
     stockNose: [],
     stockWingInL: [],
@@ -480,7 +476,11 @@ function cloneGltfAsset(gltf: GLTF): ClonedBlenderAsset {
       }
 
       // Hull cladding buckets so upgrading armor visibly chunks up your 3D ship
-      if (nm.includes('StockHullShell_')) playerChassisBuckets.stockHullShell.push(mesh);
+      if (nm.startsWith('Hull_')) {
+        const hull = nm.split('_')[1] as GameState['player']['hullId'];
+        playerChassisBuckets.hullVariants?.[hull]?.push(mesh);
+        mesh.visible = false;
+      } else if (nm.includes('StockHullShell_')) playerChassisBuckets.stockHullShell.push(mesh);
       else if (nm.includes('StockNose_')) playerChassisBuckets.stockNose.push(mesh);
       else if (nm.includes('StockWingIn_L_')) playerChassisBuckets.stockWingInL.push(mesh);
       else if (nm.includes('StockWingIn_R_')) playerChassisBuckets.stockWingInR.push(mesh);

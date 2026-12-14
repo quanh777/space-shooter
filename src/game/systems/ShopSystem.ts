@@ -338,6 +338,11 @@ export function countMountedPrimaryWeapons(state: GameState): number {
 
 function getWeaponAccentHex(weaponId: WeaponId): number {
   switch (weaponId) {
+    case 'arc_weaver':
+    case 'sun_crescent':
+    case 'frost_nova':
+    case 'void_bloom':
+      return Number.parseInt(WEAPON_CATALOG[weaponId].accent.slice(1), 16);
     case 'scatter_cannon':
       return 0xffaa33;
     case 'rail_sniper':

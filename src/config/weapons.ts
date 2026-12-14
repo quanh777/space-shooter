@@ -1,7 +1,16 @@
 // Ship hardpoints, mountable guns, dorsal skills, brand sets, and hazard telemetry.
 import type { SkillMode } from '../game/types';
 
+export const FIELD_WEAPONS = ['arc_weaver', 'sun_crescent', 'frost_nova', 'void_bloom'] as const;
+export type FieldWeaponId = typeof FIELD_WEAPONS[number];
+export const STARTER_WEAPONS = ['pulse_blaster', ...FIELD_WEAPONS] as const;
+export type StarterWeaponId = typeof STARTER_WEAPONS[number];
+export function isFieldWeapon(id: WeaponId): id is FieldWeaponId {
+  return FIELD_WEAPONS.some(field => field === id);
+}
+
 export type PrimaryWeaponId =
+  | FieldWeaponId
   | 'pulse_blaster'
   | 'scatter_cannon'
   | 'rail_sniper'
@@ -46,6 +55,10 @@ export type WeaponModelId =
   | 'wpn_scatter_cannon'
   | 'wpn_rail_sniper'
   | 'wpn_homing_pod'
+  | 'wpn_arc_weaver'
+  | 'wpn_sun_crescent'
+  | 'wpn_frost_nova'
+  | 'wpn_void_bloom'
   | 'wpn_thermal_sink'
   | 'wpn_skill_salvo'
   | 'wpn_skill_beam'
@@ -157,7 +170,7 @@ export const SHIP_SLOT_MAP: Record<ShipSlotId, ShipGridSlotDef> = SHIP_GRID_SLOT
   {} as Record<ShipSlotId, ShipGridSlotDef>
 );
 
-export type PlayerBulletStyle = 'player_pulse' | 'player_scatter' | 'player_rail' | 'player_missile';
+export type PlayerBulletStyle = 'player_pulse' | 'player_scatter' | 'player_rail' | 'player_missile' | 'field';
 
 export interface PrimaryWeaponCatalogEntry {
   id: PrimaryWeaponId;
@@ -317,6 +330,54 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponCatalogEntry> = {
       bulletStyle: 'player_missile',
     },
     maxUpgrades: { damage: 5, fireRate: 4, multiBarrel: 2, pierce: 1, velocity: 3 },
+  },
+  arc_weaver: {
+    id: 'arc_weaver', kind: 'primary', manufacturer: 'AETHER',
+    modelId: 'wpn_arc_weaver', iconUrl: './assets/icons/arc_weaver.svg',
+    accent: '#78baff', price: 145, heatPerShot: 4.5,
+    nameVi: 'Sét Liên Hoàn', nameEn: 'Chain Lightning',
+    descVi: 'Sét nhảy qua 3 mục tiêu gần nhau.', descEn: 'Lightning jumps between three nearby targets.',
+    baseStats: {
+      damage: 18, cooldownMs: 410, bulletSpeed: 10, projectiles: 1, spreadRad: 0,
+      pierce: 0, homing: false, bulletRadius: 440, bulletStyle: 'field',
+    },
+    maxUpgrades: { damage: 5, fireRate: 4, multiBarrel: 2, pierce: 2, velocity: 3 },
+  },
+  sun_crescent: {
+    id: 'sun_crescent', kind: 'primary', manufacturer: 'IRONFORGE',
+    modelId: 'wpn_sun_crescent', iconUrl: './assets/icons/sun_crescent.svg',
+    accent: '#ff9540', price: 145, heatPerShot: 6.4,
+    nameVi: 'Liềm Thái Dương', nameEn: 'Solar Crescent',
+    descVi: 'Quét lửa phía trước, thiêu đốt cả nhóm.', descEn: 'Sweep a burning arc through the group ahead.',
+    baseStats: {
+      damage: 32, cooldownMs: 540, bulletSpeed: 10, projectiles: 1, spreadRad: 0,
+      pierce: 0, homing: false, bulletRadius: 225, bulletStyle: 'field',
+    },
+    maxUpgrades: { damage: 5, fireRate: 4, multiBarrel: 2, pierce: 2, velocity: 3 },
+  },
+  frost_nova: {
+    id: 'frost_nova', kind: 'primary', manufacturer: 'NOVACORP',
+    modelId: 'wpn_frost_nova', iconUrl: './assets/icons/frost_nova.svg',
+    accent: '#53f7ec', price: 145, heatPerShot: 7,
+    nameVi: 'Vòng Băng', nameEn: 'Frost Nova',
+    descVi: 'Sóng băng tỏa quanh tàu, làm chậm kẻ địch.', descEn: 'Send a slowing ice wave out in every direction.',
+    baseStats: {
+      damage: 36, cooldownMs: 750, bulletSpeed: 10, projectiles: 1, spreadRad: 0,
+      pierce: 0, homing: false, bulletRadius: 212, bulletStyle: 'field',
+    },
+    maxUpgrades: { damage: 5, fireRate: 4, multiBarrel: 2, pierce: 2, velocity: 3 },
+  },
+  void_bloom: {
+    id: 'void_bloom', kind: 'primary', manufacturer: 'VOIDTECH',
+    modelId: 'wpn_void_bloom', iconUrl: './assets/icons/void_bloom.svg',
+    accent: '#d08aff', price: 145, heatPerShot: 9,
+    nameVi: 'Tâm Xoáy', nameEn: 'Void Bloom',
+    descVi: 'Hút địch vào tâm ngắm rồi phát nổ.', descEn: 'Pull enemies toward the aim point, then implode.',
+    baseStats: {
+      damage: 52, cooldownMs: 920, bulletSpeed: 10, projectiles: 1, spreadRad: 0,
+      pierce: 0, homing: false, bulletRadius: 132, bulletStyle: 'field',
+    },
+    maxUpgrades: { damage: 5, fireRate: 4, multiBarrel: 2, pierce: 2, velocity: 3 },
   },
   thermal_sink: {
     id: 'thermal_sink',
@@ -789,6 +850,7 @@ export const PRIMARY_WEAPON_IDS: readonly PrimaryWeaponId[] = [
   'scatter_cannon',
   'rail_sniper',
   'homing_pod',
+  ...FIELD_WEAPONS,
   'thermal_sink',
 ];
 

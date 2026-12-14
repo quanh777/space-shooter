@@ -232,9 +232,7 @@ export function createPlayerVisual(): PlayerVisualRefs {
   nozR.position.set(-1.55, 0.05, 0.58);
   shipTilt.add(nozL, nozR);
 
-  const flameGeo = new THREE.ConeGeometry(0.26, 1.8, 12, 1, true);
-  flameGeo.rotateZ(Math.PI / 2);
-  flameGeo.translate(-0.9, 0, 0);
+  const flameGeo = new THREE.PlaneGeometry(3.95, 1.26).rotateX(-Math.PI / 2).translate(-1.79, 0, 0);
   const thrusterMat = createThrusterPlumeMaterial();
   const thrusterLeft = new THREE.Mesh(flameGeo, thrusterMat);
   thrusterLeft.position.set(-1.82, -0.02, -0.36);
@@ -544,6 +542,7 @@ export function createEnemyVisual(enemy: EnemyEntity): EnemyVisualRefs {
     for (const child of fallbackChildren) {
       child.visible = false;
     }
+    if (enemy.isMinion) asset.scene.scale.setScalar(0.72);
     if (isGold) {
       for (const mat of asset.standardMaterials) {
         const isPreservePart =
@@ -577,43 +576,31 @@ export function createEnemyVisual(enemy: EnemyEntity): EnemyVisualRefs {
 export function createLeviathanSegmentVisual(radiusWorld: number): THREE.Group {
   const segGroup = new THREE.Group();
 
-  const scaleMat = new THREE.MeshStandardMaterial({
-    color: 0x0b2a22,
-    emissive: 0x064e3b,
-    emissiveIntensity: 0.45,
-    metalness: 0.76,
-    roughness: 0.28,
+  const shell = new THREE.MeshStandardMaterial({
+    color: 0x78dbcb, metalness: 0.32, roughness: 0.26,
   });
-  const venomMat = new THREE.MeshStandardMaterial({
-    color: 0x10f5a8,
-    emissive: 0x10f5a8,
-    emissiveIntensity: 1.5,
-    metalness: 0.3,
-    roughness: 0.2,
+  const pearl = new THREE.MeshStandardMaterial({
+    color: 0xf6efda, metalness: 0.42, roughness: 0.25,
   });
+  const glow = new THREE.MeshStandardMaterial({
+    color: 0x58ffdf, emissive: 0x58ffdf, emissiveIntensity: 1.6,
+  });
+  const oval = new THREE.SphereGeometry(radiusWorld, 18, 12);
+  const spine = new THREE.Mesh(oval, shell);
+  spine.scale.set(0.95, 0.46, 0.73);
+  segGroup.add(spine);
 
-  const vertebra = new THREE.Mesh(
-    new THREE.CylinderGeometry(radiusWorld * 0.84, radiusWorld * 0.92, radiusWorld * 0.65, 6),
-    scaleMat
-  );
-  vertebra.rotation.z = Math.PI / 2;
-  segGroup.add(vertebra);
-
-  const dorsalFin = new THREE.Mesh(
-    new THREE.ConeGeometry(radiusWorld * 0.28, radiusWorld * 0.95, 4),
-    venomMat
-  );
-  dorsalFin.position.set(-radiusWorld * 0.12, radiusWorld * 0.56, 0);
-  dorsalFin.rotation.z = 0.35;
-  segGroup.add(dorsalFin);
+  const organ = new THREE.Mesh(oval, glow);
+  organ.position.y = 0.42 * radiusWorld;
+  organ.scale.set(0.52, 0.14, 0.2);
+  segGroup.add(organ);
 
   for (const side of [-1, 1]) {
-    const vent = new THREE.Mesh(
-      new THREE.BoxGeometry(radiusWorld * 0.48, radiusWorld * 0.18, radiusWorld * 0.26),
-      venomMat
-    );
-    vent.position.set(0, 0.08, side * radiusWorld * 0.88);
-    segGroup.add(vent);
+    const fin = new THREE.Mesh(oval, pearl);
+    fin.position.set(-0.15 * radiusWorld, 0.17 * radiusWorld, side * radiusWorld * 0.65);
+    fin.rotation.y = side * 0.55;
+    fin.scale.set(1.03, 0.18, 0.25);
+    segGroup.add(fin);
   }
 
   return segGroup;
@@ -944,7 +931,7 @@ export function createBossVisual(
     }
     if (tintOverrideHex !== undefined) {
       for (const mat of asset.standardMaterials) {
-        if (/(?:Glow|Energy|Cyan|Halo|Plasma|Blade|Accent|Trim|Rim)/i.test(mat.name) || mat.emissiveIntensity > 0.6) {
+        if (/(?:Glow|Energy|Cyan|Halo|Plasma|Blade|Accent|Trim|Rim)/i.test(mat.name) || mat.emissive.getHex() !== 0) {
           mat.color.setHex(tintOverrideHex);
           mat.emissive.setHex(tintOverrideHex);
           mat.userData.baseEmissiveHex = tintOverrideHex;
@@ -1451,7 +1438,7 @@ export function createRoomPortalVisual(accentHex = 0x38e8ff): PropVisualRefs {
     fallbackMesh.visible = false;
     asset.scene.scale.setScalar(2.4);
     for (const mat of asset.standardMaterials) {
-      if (mat.emissiveIntensity > 0.5 || /(?:Cyan|Warp|Glow)/i.test(mat.name)) {
+      if (mat.emissive.getHex() !== 0 || /(?:Cyan|Warp|Glow)/i.test(mat.name)) {
         mat.color.setHex(accentHex);
         mat.emissive.setHex(accentHex);
       }

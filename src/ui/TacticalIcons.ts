@@ -1,6 +1,29 @@
 // Hand-drawn 16x16 SVG icons built via createElementNS so the UI needs zero emoji hacks and zero innerHTML risks.
 
+const strokes = {
+  burst: 'M2 5l5 3-5 3zM7 3l7 5-7 5',
+  restart: 'M2 2v5h5M2.5 6.5a6 6 0 1 1 .6 5',
+  home: 'M1 7l7-6 7 6M3 6v8h4v-4h2v4h4V6',
+  crown: 'M2 5l3 3 3-6 3 6 3-3-1.5 7h-9ZM4 14h8',
+  audio: 'M2 6h3l4-3v10l-4-3H2zM11 6q2 2 0 4M13 4q3.5 4 0 8',
+  mute: 'M2 6h3l4-3v10l-4-3H2zM11 6l4 4m0-4l-4 4',
+  low: 'M2 12V9m5 3h1m4 0h1',
+  medium: 'M2 12V9m5 3V6m5 6h1',
+  high: 'M2 12V9m5 3V6m5 6V3',
+  mouse: 'M3.5 6a4.5 4.5 0 0 1 9 0v4a4.5 4.5 0 0 1-9 0ZM8 4v2',
+  tide: 'M1 6q2-3 5 0t5 0q2-2 4-1M1 11q2-3 5 0t5 0q2-2 4-1',
+  route: 'M3 3h5a2.5 2.5 0 0 1 0 5H6a2.5 2.5 0 0 0 0 5h7m-2-2 2 2-2 2M2 2h2v2H2z',
+  heat: 'M8 1c0 4-6 6-5 10a5.2 5.2 0 0 0 10-1q0-4-2-5l-1 3c1-3-1-6-2-7ZM8 14q-3-1 0-4 3 3 0 4',
+  time: 'M8 2a6 6 0 1 0 .01 0M8 5v3l3 1.5',
+  dash: 'M3 3l5 5-5 5M9 3l5 5-5 5',
+  chip: 'M4 4h8v8H4zM6 2v2m4-2v2M6 12v2m4-2v2M2 6h2m-2 4h2m8-4h2m-2 4h2M7 7h2v2H7z',
+  wrench: 'M14 5a4 4 0 0 1-5 5l-4.5 4.5-3-3L6 7a4 4 0 0 1 5-5L8.5 4.5l3 3Z',
+  storage: 'M2 5l6-3 6 3v6l-6 3-6-3ZM2 5l6 3 6-3M8 8v6M5 3.5l6 3',
+  learn: 'M1 6l7-4 7 4-7 4ZM4 8v4q4 3 8 0V8M15 6v5',
+};
+
 export type UiIconId =
+  | keyof typeof strokes
   | 'star'
   | 'lock'
   | 'unlock'
@@ -50,6 +73,11 @@ export function createUiIcon(id: UiIconId, className = 'ui-svg-icon'): SVGSVGEle
     'aria-hidden': 'true',
   });
   svg.setAttribute('class', className);
+
+  if (id in strokes) {
+    svg.append(svgEl('path', { d: strokes[id as keyof typeof strokes], stroke: 'currentColor', 'stroke-width': '1.45' }));
+    return svg;
+  }
 
   switch (id) {
     case 'star':

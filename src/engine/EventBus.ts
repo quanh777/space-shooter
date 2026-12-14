@@ -1,7 +1,7 @@
 import type { ComboRank, PowerUpType } from '../config/constants';
 import type { MutationId } from '../config/mutations';
 import type { ShopItemId } from '../config/shopItems';
-import type { AugmentId } from '../config/weapons';
+import type { AugmentId, FieldWeaponId } from '../config/weapons';
 import type {
   BossArchetype,
   EnemyType,
@@ -16,8 +16,9 @@ import type {
 
 export interface GameEvents {
   PHASE_CHANGED: { from: GamePhase; to: GamePhase };
-  PLAYER_SHOOT: { multishot: number; piercing: boolean };
-  PLAYER_DASH: { x: number; y: number };
+  PLAYER_SHOOT: { field?: FieldWeaponId; multishot: number; piercing: boolean; angle: number };
+  MUZZLE_FLASH: { x: number; y: number; angle: number; hex: number; piercing: boolean };
+  PLAYER_DASH: { x: number; y: number; dx: number; dy: number };
   PLAYER_PARRY: { x: number; y: number };
   PLAYER_EXECUTE: { x: number; y: number; enemyType: EnemyType };
   PLAYER_GRAZE: { x: number; y: number };

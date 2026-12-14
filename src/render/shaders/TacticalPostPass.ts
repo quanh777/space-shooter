@@ -73,34 +73,34 @@ export function createTacticalPostPass(): ShaderPass {
         vec2 uv = vUv;
         float aspect = uResolution.x / max(uResolution.y, 1.0);
 
-        // Shockwave refraction ripples across the screen when something chunky blows up
-        vec2 shockDisperse = vec2(0.0);
-        if (uShockProgress < 0.99) {
+        // Accumulate from the undistorted UV. Several parries can land on the
+        // same frame, so cap the combined displacement in screen pixels.
+        vec2 ripple = vec2(0.);
+        if (uShockProgress < .99) {
           vec2 delta = uv - uShockOriginUv;
-          float dist = length(vec2(delta.x * aspect, delta.y));
-          float wave = cubicPulse(uShockProgress * 0.95, 0.085, dist) * (1.0 - uShockProgress);
-          vec2 dir = dist > 1e-4 ? (delta / dist) : vec2(0.0);
-          uv -= dir * wave * 0.022;
-          shockDisperse += dir * wave * 0.008;
+          float dist = length(delta * vec2(aspect, 1.));
+          float echo = cubicPulse(uShockProgress * .63, .052, dist) * (1. - uShockProgress);
+          ripple -= delta / max(dist, .001) * echo * .0028;
         }
         for (int i = 0; i < 3; i++) {
           vec4 sh = uShocks[i];
-          if (sh.z < 0.99 && sh.w > 0.01) {
+          if (sh.z < .99 && sh.w > .01) {
             vec2 delta = uv - sh.xy;
-            float dist = length(vec2(delta.x * aspect, delta.y));
-            float wave = cubicPulse(sh.z * 0.98, 0.09, dist) * (1.0 - sh.z) * sh.w;
-            vec2 dir = dist > 1e-4 ? (delta / dist) : vec2(0.0);
-            uv -= dir * wave * 0.026;
-            shockDisperse += dir * wave * 0.011;
+            float dist = length(delta * vec2(aspect, 1.));
+            float wave = cubicPulse(sh.z * .98, .078, dist) * (1. - sh.z) * sh.w;
+            ripple += delta / max(dist, .001) * wave * .009;
           }
         }
+        ripple *= min(1., 6. / max(.001, length(ripple * uResolution)));
+        uv -= ripple;
+        vec2 shockDisperse = ripple * .23;
 
         // Edge chroma split + hyperspace warp streaks (preserve game feel at all tiers)
         vec2 fromCenter = uv - 0.5;
         float bt = saturate(uBulletTime);
         float warp = saturate(uWarpSpeed);
         float radial = length(fromCenter);
-        float ca = (0.0007 + uChromaStrength * 0.011 + bt * 0.0075 + warp * 0.014) * radial;
+        float ca = (0.00036 + uChromaStrength * 0.0045 + bt * 0.0035 + warp * 0.014) * radial;
         vec2 caOffset = fromCenter * ca + shockDisperse;
 
         vec3 hdrCol;

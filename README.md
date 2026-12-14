@@ -44,7 +44,7 @@ Nghe đơn giản vậy thôi chứ đừng tưởng vào game bấm giữ nút 
 npm install                  # Cài thư viện (bắt buộc làm bước này trước)
 npm run dev                  # Chạy Vite dev server (mặc định http://localhost:5173)
 npm run typecheck            # Soi lỗi TypeScript strict mode
-npx vitest run               # Chạy toàn bộ 54 unit tests phần lõi simulation (không cần mở browser)
+npx vitest run               # Kiểm tra mô phỏng, hiệu ứng và tài nguyên game
 npm run build                # Build bản production ra thư mục dist/
 node scripts/audio_doctor.mjs # Khám sức khỏe toàn bộ 56 file âm thanh & sfx-bank.json
 ```
@@ -52,6 +52,31 @@ node scripts/audio_doctor.mjs # Khám sức khỏe toàn bộ 56 file âm thanh 
 > **Mẹo nhỏ cho dev**: Nếu sửa âm thanh trong `sfx/build_sfx.py`, hãy chạy lại script sinh `.wav` và đóng gói lại `public/assets/sfx-bank.json`, sau đó chạy `node scripts/audio_doctor.mjs` để chắc chắn không bài nào bị rè (clipping) hay lệch âm lượng.
 
 ---
+
+## Dựng lại hạm đội Pelagic bằng Blender
+
+Game nạp model GLB từ `public/assets/models`. Bạn chỉ cần Blender khi sửa model hoặc render lại ảnh. Hai lệnh sau đã được kiểm tra với Blender 4.2 LTS. Chạy từ thư mục gốc của dự án.
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P scripts/build_fleet.py
+blender -b --factory-startup --python-exit-code 1 -P scripts/render_fleet.py
+```
+
+Lệnh đầu ghi lại GLB, gồm lưới, màu đỉnh, xương và animation. Thêm `-- player_vanguard boss_leviathan` cuối lệnh nếu chỉ muốn dựng lại hai model đó. Bốn thân tàu dùng chung khung và điểm gắn trong `player_vanguard.glb`. Giữ tiền tố `Hull_<id>_` khi sửa các phần riêng của mỗi tàu để `AssetLoader.ts` bật đúng nhóm.
+
+Lệnh thứ hai nhập lại GLB, cập nhật bốn ảnh chọn tàu và tám icon module. Cảnh trưng bày `previews/Pelagic.blend` và ảnh tổng hợp `previews/fleet.jpg` được tạo cục bộ. Nếu chỉnh trực tiếp cảnh trưng bày, hãy lưu bản riêng trước khi chạy lại lệnh render.
+
+## Môi trường không gian
+
+`BackdropSystem.ts` điều phối các lớp nền. Chỉnh tinh vân và ánh sao trong `src/render/shaders/sectorSky.ts`, hành tinh và nhật thực trong `src/render/OrbitalVista.ts`. Tàu và vật thể có va chạm nằm phía trên các lớp này.
+
+Để dựng lại `ambient_manta.glb`, chạy lệnh sau từ thư mục gốc.
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P scripts/build_manta.py
+```
+
+Giữ ba dải UV cho cánh, đuôi và thùy đầu khi sửa model. `src/render/RaySchool.ts` dùng chung một lưới cho cả đàn và điều khiển chuyển động bằng shader.
 
 ## Cấu hình Firebase cho Bảng Xếp Hạng (Tùy chọn)
 

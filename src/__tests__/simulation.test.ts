@@ -469,6 +469,10 @@ describe('Core Flight, Combat & Progression Simulation Tests', () => {
       { file: 'wpn_skill_beam.glb', animations: ['Idle', 'Attack'], requireShipHullMat: true, minVertices: 1400 },
       { file: 'wpn_skill_emp.glb', animations: ['Idle', 'Attack'], requireShipHullMat: true, minVertices: 1400 },
       { file: 'wpn_thermal_sink.glb', animations: ['Idle', 'Attack'], requireModularPrimary: true, requireShipHullMat: true, minVertices: 1400 },
+      { file: 'wpn_arc_weaver.glb', animations: ['Idle', 'Attack'], requireModularPrimary: true, requireShipHullMat: true, minVertices: 1400 },
+      { file: 'wpn_sun_crescent.glb', animations: ['Idle', 'Attack'], requireModularPrimary: true, requireShipHullMat: true, minVertices: 1400 },
+      { file: 'wpn_frost_nova.glb', animations: ['Idle', 'Attack'], requireModularPrimary: true, requireShipHullMat: true, minVertices: 1400 },
+      { file: 'wpn_void_bloom.glb', animations: ['Idle', 'Attack'], requireModularPrimary: true, requireShipHullMat: true, minVertices: 1400 },
     ];
 
     for (const spec of expectedModels) {
@@ -946,6 +950,36 @@ describe('Core Flight, Combat & Progression Simulation Tests', () => {
     // Ship Core upgrades persist unchanged
     expect(sim.state.player.maxHealth).toBe(coreHp);
     expect(sim.state.player.speed).toBe(coreSpeed);
+  });
+
+  it('emits one flash per firing mount, one kick per volley and the current dash direction', () => {
+    const bus = new EventBus();
+    const sim = new GameSimulation(bus);
+    sim.startNewGame();
+    const s = sim.state;
+    s.tutorialCircle = null;
+    s.waveTransition.active = false;
+    s.neededSpawn = false;
+    s.isResting = false;
+    s.money = 1000;
+    s.enemies = [createEnemy(s, 'small', false, { x: 40, y: 40 })];
+    s.arenaObstacles = [];
+    s.player.x = 400;
+    s.player.y = 420;
+    s.player.facingAngle = 0;
+    expect(sim.mountWeapon('nose', 'homing_pod').ok).toBe(true);
+    const flashes: number[][] = [];
+    const kicks: number[] = [];
+    const dashes: number[][] = [];
+    bus.on('MUZZLE_FLASH', ({ x, y }) => flashes.push([x, y]));
+    bus.on('PLAYER_SHOOT', ({ multishot }) => kicks.push(multishot));
+    bus.on('PLAYER_DASH', ({ dx, dy }) => dashes.push([dx, dy]));
+    sim.step(idleInput({ shoot: true, aimMode: 'mouse', mouseActive: true, mouseArenaX: 600, mouseArenaY: 420 }), 1 / 60);
+    expect(flashes).toHaveLength(2);
+    expect(flashes).toEqual(expect.arrayContaining([[426, 420], [412, 404]]));
+    expect(kicks).toEqual([3]);
+    sim.step(idleInput({ dash: true, moveY: -1 }), 1 / 60);
+    expect(dashes).toEqual([[0, -1]]);
   });
 
   it('fires mounted hardpoints independently and steers homing_pod projectiles toward enemies', () => {
@@ -1815,6 +1849,18 @@ describe('Core Flight, Combat & Progression Simulation Tests', () => {
     const nodeNames = (gltf.nodes ?? []).map((n) => n.name ?? '');
     expect(nodeNames.some((nm) => nm.includes('StockHullShell_'))).toBe(true);
     expect(nodeNames.some((nm) => nm.includes('CoreArmor_T1_'))).toBe(true);
+    const hulls = ['interceptor', 'carrier', 'juggernaut', 'sniper'] as const;
+    const variants = Object.fromEntries(hulls.map((id) => [
+      id, nodeNames.filter((nm) => nm.startsWith('Hull_' + id + '_')).map(() => new THREE.Object3D()),
+    ]));
+    for (const id of hulls) {
+      expect(variants[id].length).toBeGreaterThan(0);
+      sim.state.player.hullId = id;
+      applyPlayerChassisMorph({ ...buckets, hullVariants: variants }, sim.state);
+      for (const other of hulls) {
+        expect(variants[other].every((part) => part.visible === (other === id))).toBe(true);
+      }
+    }
   });
 
   it('enforces Zero-Emoji UI compliance and provides 4 panoramic sector route banners', () => {

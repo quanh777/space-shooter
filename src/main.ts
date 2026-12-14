@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import './ui/pelagic.css';
 import { SoundEngine } from './audio/SoundEngine';
 import { EventBus } from './engine/EventBus';
 import { FixedLoop } from './engine/FixedLoop';

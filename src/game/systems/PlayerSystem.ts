@@ -10,6 +10,8 @@ import { HULL_CATALOG } from '../../config/hulls';
 import { computeMutationArchetypeCounts, countMutationStacks } from '../../config/mutations';
 import {
   SHIP_SLOT_MAP,
+  isFieldWeapon,
+  type FieldWeaponId,
   WEAPON_CATALOG,
   type ShipSlotId,
   type SkillWeaponCatalogEntry,
@@ -257,6 +259,7 @@ function firePlayerWeapons(state: GameState, input: InputSnapshot, bus: EventBus
   if (glassCannon) rapidMult *= 0.8;
   if (p.isOverloaded) rapidMult = Math.max(rapidMult, 0.85);
 
+  let field: FieldWeaponId | undefined;
   let totalBulletsSpawned = 0;
   let anyPiercing = false;
   let weaponsFired = 0;
@@ -267,7 +270,7 @@ function firePlayerWeapons(state: GameState, input: InputSnapshot, bus: EventBus
     const mounted = p.loadout.slots[slotId];
     if (!mounted || mounted.weaponId === 'thermal_sink') continue;
     const stats = computeMountedPrimaryStats(mounted, p, slotId, state.metaBonuses?.dmgMult ?? 1.0);
-    if (stats.projectiles <= 0) continue;
+    if (stats.projectiles <= 0 || (stats.bulletStyle === 'field' && state.pacingTransition.kind !== 'none')) continue;
     const slotCooldown = stats.cooldownMs * rapidMult;
     if (now - mounted.lastFireMs < slotCooldown) continue;
 
@@ -287,6 +290,30 @@ function firePlayerWeapons(state: GameState, input: InputSnapshot, bus: EventBus
     const count = Math.max(1, stats.projectiles);
     const spreadRad = stats.spreadRad * spreadScale;
     const bulletDmg = Math.max(1, Math.round(stats.damage * dmgScale));
+    if (stats.bulletStyle === 'field') {
+      if (!isFieldWeapon(mounted.weaponId)) continue;
+      field = mounted.weaponId;
+      const target = isManualAim && input.mouseActive
+        ? { x: input.mouseArenaX, y: input.mouseArenaY } : p.lockedTarget;
+      const reach = Math.min(560, target ? Math.hypot(target.x - p.x, target.y - p.y) : 245);
+      const vortex = field === 'void_bloom';
+      const chain = field === 'arc_weaver';
+      // Extra barrels concentrate the field. Speed expands reach, pierce extends chains.
+      const scale = 1 + .45 * (stats.bulletSpeed * chronoSpdBonus * speedScale / 10 - 1);
+      state.weaponFields.push({
+        kind: field, angle: aim.angle, manualAim: isManualAim,
+        x: vortex ? p.x + aim.x * reach : chain ? mx : p.x,
+        y: vortex ? p.y + aim.y * reach : chain ? my : p.y,
+        radius: stats.bulletRadius * scale * (chain ? 1 : 1 + .075 * effectivePierce),
+        damage: Math.round(bulletDmg * (1 + .38 * (count - 1))),
+        jumps: Math.min(8, 3 + effectivePierce + count - 1),
+        ageMs: 0, durationMs: vortex ? 640 : chain ? 190 : field === 'frost_nova' ? 390 : 270,
+        hitIds: new Set(), path: [],
+      });
+      bus.emit('MUZZLE_FLASH', { x: mx, y: my, angle: aim.angle, hex: stats.hex, piercing: false });
+      continue;
+    }
+
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
       const offsetAngle = t * spreadRad;
@@ -319,6 +346,7 @@ function firePlayerWeapons(state: GameState, input: InputSnapshot, bus: EventBus
       totalBulletsSpawned++;
     }
 
+    bus.emit('MUZZLE_FLASH', { x: mx, y: my, angle: aim.angle, hex: stats.hex, piercing: effectivePierce > 0 });
     spawnParticleBurst(state, mx, my, stats.hex, 2, 1.6, 2.2, 8, 0.45);
   }
 
@@ -373,8 +401,9 @@ function firePlayerWeapons(state: GameState, input: InputSnapshot, bus: EventBus
       spawnParticleBurst(state, p.x, p.y, 0xffaa22, 1, 1.4, 1.8, 10, 0.4);
     }
     bus.emit('PLAYER_SHOOT', {
-      multishot: totalBulletsSpawned,
+      field, multishot: totalBulletsSpawned,
       piercing: anyPiercing,
+      angle: aim.angle,
     });
   }
 }
@@ -1072,7 +1101,7 @@ export function updatePlayerSystem(
     }
     spawnShockwave(state, p.x, p.y, 44, 0x00ffff, 14);
     spawnParticleBurst(state, p.x, p.y, 0x00ffff, 12, 3, 3.2, 16);
-    bus.emit('PLAYER_DASH', { x: p.x, y: p.y });
+    bus.emit('PLAYER_DASH', { x: p.x, y: p.y, dx: p.dashDirX, dy: p.dashDirY });
   }
 
   let vx = 0;

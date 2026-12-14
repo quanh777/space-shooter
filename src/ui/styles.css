@@ -1,15 +1,15 @@
 :root {
-  --bg-void: #04060a;
-  --panel-solid: #080b12;
-  --panel-elev: #0c111c;
+  --bg-void: #020a14;
+  --panel-solid: #061623;
+  --panel-elev: #0a2232;
   --panel-hud: rgba(7, 10, 16, 0.88);
   --border-dim: rgba(215, 228, 245, 0.16);
-  --border-hi: rgba(255, 159, 28, 0.65);
-  --bone: #eef3f8;
-  --steel: #8696ab;
-  --amber: #ff9f1c;
-  --amber-dim: rgba(255, 159, 28, 0.16);
-  --cyan: #2be4ff;
+  --border-hi: rgba(255, 151, 121, 0.65);
+  --bone: #f9f2df;
+  --steel: #92b2bc;
+  --amber: #ff9779;
+  --amber-dim: rgba(255, 151, 121, 0.16);
+  --cyan: #5ef6d5;
   --crimson: #ff2a42;
   --green: #38f288;
   --font-head: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
@@ -665,7 +665,8 @@ kbd {
   z-index: 1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 54% 44%, transparent 32%, rgba(4, 7, 16, 0.72) 100%),
+    radial-gradient(ellipse at 52% 22%, rgba(8, 117, 130, 0.13), transparent 57%),
+    radial-gradient(ellipse at 54% 44%, transparent 28%, rgba(1, 10, 24, 0.8) 100%),
     linear-gradient(180deg, rgba(4, 7, 16, 0.65) 0%, transparent 24%, transparent 62%, rgba(4, 7, 16, 0.88) 100%);
 }
 
@@ -6804,10 +6805,6 @@ kbd {
   display: block;
 }
 
-.hull-card-art.mirrored {
-  transform: scaleX(-1);
-}
-
 .hull-card:hover {
   transform: perspective(680px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg)) translateY(-3px) scale(1.015);
   border-color: var(--hull-accent, #38e8ff);
@@ -7213,8 +7210,7 @@ kbd {
 
 /* De-Cluttered Combat HUD, XP Bar & Hyperspace Banner */
 #owPortraitWrap,
-.ow-hero-name,
-#hudAutoFireBtn {
+.ow-hero-name {
   display: none !important;
 }
 
@@ -8418,10 +8414,6 @@ kbd {
   flex-shrink: 0;
 }
 
-.lb-podium-thumb.mirrored {
-  transform: scaleX(-1);
-}
-
 .lb-podium-thumb.no-hull {
   opacity: 0.72;
   filter: saturate(0.65);
@@ -8658,10 +8650,6 @@ kbd {
   height: 100%;
   object-fit: cover;
   display: block;
-}
-
-.lb-ship-thumb.mirrored {
-  transform: scaleX(-1);
 }
 
 .lb-row-thumb-wrap.no-hull .lb-ship-thumb {

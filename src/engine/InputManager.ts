@@ -63,6 +63,7 @@ export class InputManager {
     this.isMobile =
       /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
       window.matchMedia('(pointer: coarse)').matches;
+    if (this.isMobile) this.aimMode = 'auto';
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -394,7 +395,7 @@ export class InputManager {
   private onMouseDown = (e: MouseEvent): void => {
     this.notifyInteraction();
     if (this.phaseGetter() !== 'PLAYING') return;
-    if (e.target instanceof HTMLElement && e.target.closest('button, .hud-interactive')) {
+    if (e.target instanceof Element && e.target.closest('button, .hud-interactive')) {
       return;
     }
     if (e.button === 0) {
